@@ -1,0 +1,11 @@
+<Project>
+  <!-- No local paths (user name!) in the compiled files. -->
+  <PropertyGroup>
+    <!-- everything that is built goes to build/dotnet/ (ignored by Git) -->
+    <ArtifactsPath>$(MSBuildThisFileDirectory)..\build\dotnet</ArtifactsPath>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildThisFileDirectory)=/src/</PathMap>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

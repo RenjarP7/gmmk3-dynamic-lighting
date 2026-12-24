@@ -1,0 +1,42 @@
+# Only source code belongs in this repository. Build it yourself: docs/building.md
+
+# everything that is built
+/build/
+bin/
+obj/
+x64/
+__pycache__/
+
+# your own Glorious files and private files
+/vendor/*
+!/vendor/README.md
+!/vendor/Readme_de.md
+/local/
+
+# binaries, packages, certificates and logs, wherever they are
+*.bin
+*.hex
+*.elf
+*.o
+*.obj
+*.lib
+*.exe
+*.dll
+*.sys
+*.pdb
+*.cat
+*.cer
+*.pfx
+*.zip
+*.7z
+*.msi
+*.nupkg
+*.pyc
+*.log
+
+# editors
+.vs/
+.vscode/
+.idea/
+.claude/
+*.user

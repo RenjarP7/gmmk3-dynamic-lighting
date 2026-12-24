@@ -1,0 +1,319 @@
+// Additions to the Glorious GMMK 3 100% ISO wired firmware v0002 (WB32FQ95, Cortex-M3).
+// This code is linked behind the original image; build_firmware.py redirects single BL instructions of the original to it.
+//
+// VARIANT_LAMPARRAY=0: only the fixes for brightness and light switch.
+// VARIANT_LAMPARRAY=1: these fixes + native HID LampArray (Windows Dynamic Lighting).
+//
+// Rules: no flash writes, no blocking, no use of original RAM except the variables listed below.
+#include <stdint.h>
+
+typedef uint8_t  u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+
+// ---- original firmware v0002: functions (Thumb) and variables -------------------------------------------------------
+#define FW(addr, ret, ...) ((ret (*)(__VA_ARGS__))((addr) | 1))
+#define fw_led_wake          FW(0x08007724, void, void)   // re-initialises the LED drivers, sets ALL currents to 0xFF
+#define fw_apply_brightness  FW(0x080099EC, void, void)   // writes the configured brightness to the LED drivers
+#define fw_knob              FW(0x080113B0, void, int, int) // press, double press and hold of the knob (matrix row, column)
+
+#define EFFECT          (*(volatile u8 *)0x200000EC)      // 0..0x12 profile effects, 0x13 vendor direct mode, 0x14 self test
+#define EFFECT_TABLE    ((volatile u8 *)0x20001015)       // 19 entries of 0x11 bytes, +0x10 = brightness
+#define EFFECT_COUNT    0x13
+#define LIGHT_ON        (*(volatile u8 *)0x200000F4)      // light switch: 1 on, 0 switched off by holding the knob
+#define KNOB_STATE      (*(volatile u8 *)0x20000000)      // 0 = idle
+#define KNOB_TIMER      (*(volatile u16 *)0x20000002)     // ms, counted by the timer interrupt while KNOB_STATE is not 0
+
+#if VARIANT_LAMPARRAY
+// ---- full power while Windows controls the lamps --------------------------------------------------------------------
+// The keyboard's brightness level (0-20) sets the current of the LED drivers, Windows only sets the colour values below
+// that limit: at level 8 the Windows slider would end at 40 %, at level 0 nothing would light up at all. So the current is
+// that of level 20 while Windows controls the lamps. The keyboard's own level is kept and applied again afterwards.
+#define fw_fill_leds    FW(0x08007888, void, int, int, int, int, int)   // chips, register page, start, count, value
+#define fw_send_frame   FW(0x080099B8, void, void)        // sends the colours to the LED drivers
+#define BRIGHTNESS      (*(volatile u8 *)0x200000E4)      // 0..20
+#define FULL_CURRENT    252                               // what fw_apply_brightness() writes at level 20
+#define FRAME_SIZE      216                               // LED driver channels per chip
+
+static u8 g_painting;           // main loop only: the lamps show Windows colours, at full power
+
+static void full_power(void)
+{
+    fw_fill_leds(3, 2, 0, FRAME_SIZE, FULL_CURRENT);
+}
+
+// Replaces fw_apply_brightness() in the main loop (brightness keys, profile change) and after the keyboard's own standby.
+void gd_apply_brightness(void)
+{
+    if (!g_painting) {
+        fw_apply_brightness();
+        return;
+    }
+    full_power();
+    u8 effect = EFFECT;         // the original notes the level here before it saves the profile
+    if (effect < EFFECT_COUNT) EFFECT_TABLE[effect * 0x11 + 0x10] = BRIGHTNESS;
+}
+#endif
+
+// ---- 1. brightness fix ----------------------------------------------------------------------------------------------
+// The original restores the brightness only after its own standby, not after USB resume and not after switching the
+// light back on. Called instead of fw_led_wake() at exactly these places.
+// fw_apply_brightness() also stores the value in EFFECT_TABLE[EFFECT]; with the vendor direct mode (0x13) that is one
+// entry behind the end of the table, so use entry 0 for the call and put its byte back.
+static void apply_own_brightness(void)
+{
+    u8 effect = EFFECT;
+    if (effect < EFFECT_COUNT) {
+        fw_apply_brightness();
+    } else {
+        u8 saved = EFFECT_TABLE[0x10];
+        EFFECT = 0;
+        fw_apply_brightness();
+        EFFECT_TABLE[0x10] = saved;
+        EFFECT = effect;
+    }
+}
+
+// ---- 2. light switch (hold the knob) ----------------------------------------------------------------------------------
+// The original switches the LEDs on after USB sleep and after its own standby, but still remembers "switched off". The
+// next hold then only "switches on" what is already on: a short flicker. So note that the light is on.
+void gd_led_wake(void)
+{
+    fw_led_wake();
+    LIGHT_ON = 1;
+#if VARIANT_LAMPARRAY
+    if (g_painting) {
+        full_power();
+        return;
+    }
+#endif
+    apply_own_brightness();
+}
+
+// End of the keyboard's own standby. The original applies the brightness itself right after this call.
+void gd_standby_wake(void)
+{
+    fw_led_wake();
+    LIGHT_ON = 1;
+}
+
+// The original does not reset the timer after a short press, so the next hold would be up to 0.5 s too short.
+void gd_knob(int row, int column)
+{
+    fw_knob(row, column);
+    if (KNOB_STATE == 0) KNOB_TIMER = 0;
+}
+
+#if VARIANT_LAMPARRAY
+// ---- 3. LampArray ---------------------------------------------------------------------------------------------------
+#define fw_get_hid_descriptor FW(0x0800F588, const void *, int, int, u16 *)
+#define fw_get_report         FW(0x0800F634, int, void)
+#define fw_set_report         FW(0x0800F6A0, int, int)
+#define fw_render             FW(0x08009548, void, void)
+#define fw_standby            FW(0x0800E610, void, int)   // standby check, activity = key pressed
+#define fw_overlay            FW(0x0800A914, void, void)  // per-key colours of the profile
+#define fw_zone_mask          FW(0x08009158, void, void)  // zones switched off in the profile (logo / side lights / keys)
+#define fw_put_led            FW(0x0800FC20, void, int, int, int, int, int)
+#define FRAME_CHAIN1          ((volatile u8 *)0x20000CB5) // colours sent to the LED drivers, 216 bytes each
+#define FRAME_CHAIN2          ((volatile u8 *)0x20000D8D)
+#define LED_CHAIN             ((const u8 *)0x080125FC)
+#define LED_OFFSET            ((const u8 *)0x0801268F)
+
+typedef struct {
+    u8  bmRequestType, bRequest, wValueL, wValueH, wIndexL, wIndexH;
+    u16 wLength;
+    const void *data;       // +8  source / destination of the data stage
+    u16 remaining;          // +12
+    u16 done;               // +14
+    u8  configuration;      // +16
+    u8  remoteWakeup;       // +17
+    u8  state;              // +18  1 addressed, 2 configured, 3 suspended
+} UsbControl;
+#define USB (*(volatile UsbControl *)0x20002EDC)
+
+#define VENDOR_INTERFACE     2
+#define REPORT_TYPE_FEATURE  3
+#define DESCRIPTOR_REPORT    0x22
+#define USB_CONFIGURED       2
+#define USB_SUSPENDED        3
+
+enum { RID_ATTRIBUTES = 1, RID_REQUEST, RID_RESPONSE, RID_MULTI, RID_RANGE, RID_CONTROL };
+
+#include "report_descriptor.h"   // GD_REPORT_DESCRIPTOR: original vendor collection (24 bytes) + LampArray
+#include "lamps.h"               // generated: GD_LAMP_COUNT, GD_BOX_*, gd_lamps[]
+
+const u8 gd_report_descriptor[] = { GD_REPORT_DESCRIPTOR };
+const u32 gd_report_descriptor_size = sizeof(gd_report_descriptor);
+
+typedef struct { u8 r, g, b, i; } Color;
+#define PACKED __attribute__((packed))
+typedef struct PACKED { u8 id; u16 count; u32 width, height, depth, kind, minInterval; } Attributes;
+typedef struct PACKED { u8 id; u16 lamp; u32 x, y, z, latency, purposes; u8 levels[4], programmable, binding; } Response;
+typedef struct PACKED { u8 id; u16 lamp; } Request;
+typedef struct PACKED { u8 id, count, flags; u16 lamps[8]; Color colors[8]; } Multi;
+typedef struct PACKED { u8 id, flags; u16 first, last; Color color; } Range;
+typedef struct PACKED { u8 id, autonomous; } Control;
+_Static_assert(sizeof(Attributes) == 23 && sizeof(Response) == 29 && sizeof(Request) == 3, "report size");
+_Static_assert(sizeof(Multi) == 51 && sizeof(Range) == 10 && sizeof(Control) == 2, "report size");
+
+static const Attributes g_attributes = {
+    RID_ATTRIBUTES, GD_LAMP_COUNT, GD_BOX_WIDTH_UM, GD_BOX_HEIGHT_UM, GD_BOX_DEPTH_UM, 1 /* keyboard */, 25000
+};
+
+// All in .bss behind the original stack; build_firmware.py extends the original start-up clearing to it.
+static union { u8 raw[64]; Request request; Multi multi; Range range; Control control; } g_rx;
+static Response g_response;
+static Color g_pending[GD_LAMP_COUNT];      // colours being collected
+static Color g_frame[GD_LAMP_COUNT];        // last complete frame
+static u16 g_nextLamp;
+static volatile u8 g_hostControl;           // 0 = autonomous (keyboard shows its own effect)
+static volatile u8 g_dirty;                 // new complete frame, not yet painted
+
+static int reply(const void *data, u16 size)
+{
+    USB.data = data;
+    if (USB.remaining > size) USB.remaining = size;
+    return 1;
+}
+
+// GET_DESCRIPTOR (HID / report). Windows reads the report descriptor on every enumeration: back to autonomous mode.
+const void *gd_get_hid_descriptor(int interface, int type, u16 *length)
+{
+    if (interface == VENDOR_INTERFACE && type == DESCRIPTOR_REPORT) {
+        g_hostControl = 0;
+        g_nextLamp = 0;
+        *length = sizeof(gd_report_descriptor);
+        return gd_report_descriptor;
+    }
+    return fw_get_hid_descriptor(interface, type, length);
+}
+
+int gd_get_report(void)
+{
+    if (USB.wIndexL == VENDOR_INTERFACE && USB.wValueH == REPORT_TYPE_FEATURE) {
+        if (USB.wValueL == RID_ATTRIBUTES) return reply(&g_attributes, sizeof(g_attributes));
+        if (USB.wValueL == RID_RESPONSE) {
+            const GdLamp *lamp = &gd_lamps[g_nextLamp];
+            g_response.id = RID_RESPONSE;
+            g_response.lamp = g_nextLamp;
+            g_response.x = lamp->x * 100u;
+            g_response.y = lamp->y * 100u;
+            g_response.z = 0;
+            g_response.latency = 25000;
+            g_response.purposes = lamp->purposes;
+            g_response.levels[0] = g_response.levels[1] = g_response.levels[2] = 255;
+            g_response.levels[3] = 1;       // intensity: on/off
+            g_response.programmable = 1;
+            g_response.binding = lamp->binding;
+            g_nextLamp = (u16)(g_nextLamp + 1 < GD_LAMP_COUNT ? g_nextLamp + 1 : 0);
+            return reply(&g_response, sizeof(g_response));
+        }
+    }
+    return fw_get_report();
+}
+
+static void commit(u8 flags)
+{
+    if (!(flags & 1)) return;       // LampUpdateComplete
+    for (int i = 0; i < GD_LAMP_COUNT; i++) g_frame[i] = g_pending[i];
+    g_dirty = 1;
+}
+
+static int handle_report(u8 id)
+{
+    if (g_rx.raw[0] != id) return 0;
+    switch (id) {
+    case RID_REQUEST:
+        g_nextLamp = g_rx.request.lamp < GD_LAMP_COUNT ? g_rx.request.lamp : 0;
+        return 1;
+    case RID_MULTI:
+        if (g_rx.multi.count > 8) return 0;
+        for (int i = 0; i < g_rx.multi.count; i++)
+            if (g_rx.multi.lamps[i] >= GD_LAMP_COUNT) return 0;
+        for (int i = 0; i < g_rx.multi.count; i++) g_pending[g_rx.multi.lamps[i]] = g_rx.multi.colors[i];
+        commit(g_rx.multi.flags);
+        return 1;
+    case RID_RANGE:
+        if (g_rx.range.first > g_rx.range.last || g_rx.range.last >= GD_LAMP_COUNT) return 0;
+        for (int i = g_rx.range.first; i <= g_rx.range.last; i++) g_pending[i] = g_rx.range.color;
+        commit(g_rx.range.flags);
+        return 1;
+    default:            // RID_CONTROL
+        g_hostControl = g_rx.control.autonomous == 0;
+        return 1;
+    }
+}
+
+// Called twice by the original: dataReceived = 0 after SETUP (provide a buffer), 1 after the data stage.
+int gd_set_report(int dataReceived)
+{
+    if (USB.wIndexL == VENDOR_INTERFACE && USB.wValueH == REPORT_TYPE_FEATURE) {
+        u8 id = USB.wValueL;
+        u16 need = id == RID_REQUEST ? sizeof(Request) : id == RID_MULTI ? sizeof(Multi) :
+                   id == RID_RANGE ? sizeof(Range) : id == RID_CONTROL ? sizeof(Control) : 0;
+        if (need) {
+            if (USB.wLength < need || USB.wLength > sizeof(g_rx)) return 0;
+            if (dataReceived) return handle_report(id);
+            USB.data = g_rx.raw;
+            return 1;
+        }
+    }
+    return fw_set_report(dataReceived);
+}
+
+static int host_active(void)
+{
+    return g_hostControl && USB.state == USB_CONFIGURED && EFFECT < EFFECT_COUNT;
+}
+
+static void paint(void)
+{
+    g_dirty = 0;            // before reading the frame: a frame arriving meanwhile is painted in the next round
+    for (int i = 0; i < GD_LAMP_COUNT; i++) {
+        Color c = g_frame[i];
+        if (c.i == 0) c.r = c.g = c.b = 0;
+        u8 led = gd_lamps[i].led;
+        fw_put_led(LED_CHAIN[led], LED_OFFSET[led], c.r, c.g, c.b);
+    }
+    fw_zone_mask();
+}
+
+// Replaces the periodic call of the effect renderer in the main loop (only 5-9 times per second, depending on the
+// effect). The profile effect number stays untouched, so Fn keys, saving and profile switching keep working while
+// Windows controls the lamps. Taking over and giving back happens only in gd_loop_end().
+// While the PC sleeps (USB suspend) the main loop keeps running with a slow clock and the SPI pins switched off. The
+// LampArray code then never touches hardware, only RAM, and keeps the Windows picture until the PC is back.
+void gd_render(void)
+{
+    if (!g_painting) fw_render();
+    else if (host_active()) paint();
+}
+
+// Replaces the standby check at the end of every main loop round: shows new frames at once, independent of the
+// effect speed, and gives the lamps back. The original sends the frame buffers to the LED drivers every 5 ms.
+void gd_loop_end(int activity)
+{
+    if (host_active()) {
+        if (!g_painting) {      // take over: first the new colours, then full power, so the own effect does not flash up
+            g_painting = 1;
+            paint();
+            fw_send_frame();
+            full_power();
+        } else if (g_dirty) {
+            paint();
+        }
+    } else if (g_painting && USB.state != USB_SUSPENDED) {
+        g_painting = 0;         // give back: first the own brightness, then the own colours
+        apply_own_brightness();
+        for (int i = 0; i < FRAME_SIZE; i++) FRAME_CHAIN1[i] = FRAME_CHAIN2[i] = 0;
+        fw_render();        // the profile effect was never changed, it simply continues
+    }
+    fw_standby(activity);
+}
+
+// Per-key colours of the profile would hide the Windows colours.
+void gd_overlay(void)
+{
+    if (!g_painting) fw_overlay();
+}
+#endif

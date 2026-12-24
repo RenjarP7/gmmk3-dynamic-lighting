@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- WinExe = Windows subsystem: no console window is allocated, so nothing flashes
+         when the autostart task launches this. It needs no GUI; it only does I/O + logging. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Gmmk3Restore</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Gmmk3.Hid\Gmmk3.Hid.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,39 @@
+;
+; Wb32DfuWinUsb.inf - binds the inbox WinUSB driver to the WB32 ROM bootloader ("WB Device in DFU Mode",
+; USB\VID_342D&PID_DFA0) so that Gmmk3Tool dfu-info / dfu-read can talk to it. Only affects the keyboard
+; while it is in this bootloader mode; normal mode (PID E3D1) is untouched.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = USBDevice
+ClassGuid   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider    = %ProviderName%
+CatalogFile = Wb32DfuWinUsb.cat
+DriverVer   = 12/21/2026,1.0.0.0
+PnpLockdown = 1
+
+[Manufacturer]
+%ProviderName% = Standard,NTamd64.10.0...16299
+
+[Standard.NTamd64.10.0...16299]
+%DeviceName% = Wb32Dfu_Install, USB\VID_342D&PID_DFA0
+
+[Wb32Dfu_Install.NT]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[Wb32Dfu_Install.NT.HW]
+AddReg  = Wb32Dfu_AddReg
+Include = winusb.inf
+Needs   = WINUSB.NT.HW
+
+[Wb32Dfu_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{4F3C2B1A-8D7E-4A6B-9C5D-2E1F0A9B8C7D}"
+
+[Wb32Dfu_Install.NT.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[Strings]
+ProviderName = "gmmk3-dynamic-lighting (local)"
+DeviceName   = "WB32 DFU Bootloader (WinUSB)"

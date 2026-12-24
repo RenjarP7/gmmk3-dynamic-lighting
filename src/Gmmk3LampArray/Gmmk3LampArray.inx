@@ -1,0 +1,68 @@
+;
+; Gmmk3LampArray.inf - UMDF2 virtual HID LampArray for the Glorious GMMK 3 100% Wired ISO (unofficial)
+; Root-enumerated (Root\Gmmk3LampArray). mshidumdf.sys is the function driver, WUDFRd loads the UMDF2 DLL.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ProviderName%
+CatalogFile = Gmmk3LampArray.cat
+DriverVer   =
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+Gmmk3LampArray.dll = 1
+
+[Manufacturer]
+; AddFilter/Include of the inbox UMDF INFs needs Windows 11 (build 22000) or later
+%ManufacturerName% = Standard,NT$ARCH$.10.0...22000
+
+[Standard.NT$ARCH$.10.0...22000]
+%DeviceName% = Gmmk3LampArray_Install, Root\Gmmk3LampArray
+
+; mshidumdf.sys = function driver (HID miniport), WUDFRd.sys = lower filter that hosts the UMDF2 DLL
+[Gmmk3LampArray_Install.NT]
+CopyFiles = Gmmk3LampArray_CopyFiles
+Include   = mshidumdf.inf, wudfrd.inf
+Needs     = MsHidUmdf.NT, WUDFRD_LowerFilter.NT
+
+[Gmmk3LampArray_CopyFiles]
+Gmmk3LampArray.dll
+
+[Gmmk3LampArray_Install.NT.HW]
+Include = mshidumdf.inf, wudfrd.inf
+Needs   = MsHidUmdf.NT.HW, WUDFRD_LowerFilter.NT.HW
+
+[Gmmk3LampArray_Install.NT.Filters]
+Include = wudfrd.inf
+Needs   = WUDFRD_LowerFilter.NT.Filters
+
+[Gmmk3LampArray_Install.NT.Services]
+Include = mshidumdf.inf, wudfrd.inf
+Needs   = MsHidUmdf.NT.Services, WUDFRD_LowerFilter.NT.Services
+
+[Gmmk3LampArray_Install.NT.Wdf]
+UmdfService              = Gmmk3LampArray, Gmmk3LampArray_UmdfService
+UmdfServiceOrder         = Gmmk3LampArray
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+UmdfFileObjectPolicy     = AllowNullAndUnknownFileObjects
+UmdfMethodNeitherAction  = Copy
+UmdfFsContextUsePolicy   = CanUseFsContext2
+
+[Gmmk3LampArray_UmdfService]
+UmdfLibraryVersion = $UMDFVERSION$
+ServiceBinary      = %13%\Gmmk3LampArray.dll
+
+[Strings]
+ProviderName         = "gmmk3-dynamic-lighting (local)"
+ManufacturerName     = "gmmk3-dynamic-lighting (local)"
+DiskName             = "Gmmk3LampArray Installation Disk"
+DeviceName           = "GMMK 3 100% ISO LampArray (Dynamic Lighting)"
