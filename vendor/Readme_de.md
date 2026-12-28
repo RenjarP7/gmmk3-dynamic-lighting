@@ -14,6 +14,12 @@ Diese Dateien gehören Glorious und sind **nicht** Teil dieses Repositorys. Git 
 **Offizielles Paket** (GMMK 3 100 % ISO wired, Firmware 0002), derselbe Download, den Glorious CORE benutzt:
 <https://nyc3.digitaloceanspaces.com/gloriouscore/Glorious_Core/1.0.4_v0002_20240726_GMMK3_ISO_wired_100.zip>
 
+**Falls der Link nicht mehr funktioniert**, findest du ihn in der offiziellen Liste aller Firmware-Versionen von Glorious:
+<https://gloriouscore.nyc3.digitaloceanspaces.com/CORE2/versions-manifest.prod.json>
+
+Suche dort nach `GMMK3100WiredISO`. Die Adresse bei `downloadPath` ist der Download. Dieses Projekt braucht die Version `0002`
+(`version_device`). Steht dort eine neuere Version, passen ihre Dateien nicht und die Skripte lehnen sie ab.
+
 Die Skripte prüfen den SHA-256 jeder Datei und brechen bei einer Abweichung ab:
 
 ```
