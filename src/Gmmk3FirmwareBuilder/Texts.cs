@@ -1,11 +1,9 @@
-using System.Globalization;
-
 namespace Gmmk3FirmwareBuilder;
 
-/// <summary>English and German texts.</summary>
+/// <summary>English (default) and German texts.</summary>
 public static class Texts
 {
-    public static bool German { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de";
+    public static bool German { get; set; }
     public static string Pick(string english, string german) => German ? german : english;
 
     private static readonly Dictionary<string, (string En, string De)> Actions = new()

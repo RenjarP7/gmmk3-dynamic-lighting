@@ -97,7 +97,7 @@ python3 helper-scripts/build/build_firmware.py
 | `bugfix/USB/` | 0003 | Original 0002 + Helligkeit und Lichtschalter behoben |
 | `lamparray/USB/` | 0004 | 0003 + Dynamic Lighting ohne Treiber |
 
-**Deine eigene Auswahl:** Wähle Patches, Versionsnummer und eigene Fn-Kombinationen im [Fenster-Programm](#5-gmmk3firmwarebuilder). Oder
+**Deine eigene Auswahl:** Wähle Patches, Versionsnummer, Drehregler-Funktionen, Fn-Kombinationen und Makros im [Fenster-Programm](#5-gmmk3firmwarebuilder). Oder
 schreibe eine [`custom-firmware.json`](custom-firmware_de.md#deine-eigene-auswahl) und baue sie mit
 
 ```bash
@@ -136,7 +136,8 @@ dotnet build src\Gmmk3FirmwareBuilder -c Release
 build\dotnet\bin\Gmmk3FirmwareBuilder\release\Gmmk3FirmwareBuilder.exe
 ```
 
-Es öffnet sich ein Fenster, in dem du auswählst, was in deine Firmware kommt. Ein Klick baut und testet sie. Die Tastatur flasht es nie,
+Es öffnet sich ein Fenster, in dem du auswählst, was in deine Firmware kommt. Ein Klick baut und testet sie. Es startet auf Englisch
+und lässt sich auf Deutsch umschalten. Die Tastatur flasht es nie,
 siehe [Anleitung für Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/Readme_de.md).
 
 ## Von vorn anfangen

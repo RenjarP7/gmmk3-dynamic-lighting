@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `bugfix` | 0003 | Original 0002 + Helligkeit und Lichtschalter behoben | ja, im Emulator und an der Tastatur |
 | `lamparray` | 0004 | 0003 + Windows Dynamic Lighting ohne Treiber | ja, im Emulator und an der Tastatur |
-| `custom` | wählst du | [deine eigene Auswahl](#deine-eigene-auswahl) an Patches, Drehregler-Einstellungen und Fn-Kombinationen | im Emulator, wenn du sie baust. Nicht an einer Tastatur. |
+| `custom` | wählst du | [deine eigene Auswahl](#deine-eigene-auswahl) an Patches, Drehregler-Funktionen, Fn-Kombinationen und Makros | im Emulator, wenn du sie baust. Nicht an einer Tastatur. |
 
 Auch der Rückweg zum Original 0002 mit dem Update-Skript ist an der Tastatur getestet.
 
@@ -150,7 +150,7 @@ Eine Aktion kannst du auf eine Fn-Kombination und auf jede Funktion des Drehregl
 - **Die Namen meinen die Position auf einer US-Tastatur.** Auf einer deutschen Tastatur ist `KeyZ` die Taste mit dem Y und `Semicolon` das Ö.
   Das Fenster-Programm zeigt die Beschriftung deines eigenen Layouts.
 - **`F13` bis `F24`** bewirken in Windows von allein nichts. Sie sind praktisch als freie Tastenkürzel in anderen Programmen. Mit Strg,
-  Umschalt, Alt oder Win lassen sie sich nicht kombinieren.
+  Umschalt, Alt oder Win lassen sie sich nicht kombinieren, außer in Makros.
 - **Nicht änderbar:** Fn, Strg, Umschalt, Alt und Esc. Fn + Esc leitet den Werksreset der Tastatur ein.
 - `LightOnOff` schaltet das Licht genauso wie das Halten des Drehreglers. Dabei wird nichts gespeichert.
 
@@ -179,9 +179,9 @@ kann Makros [aufnehmen](../src/Gmmk3FirmwareBuilder/Readme_de.md#makros). In der
 | `media:Mute`, `mouse:Left` | jede Aktion für Medien und Maus |
 
 - **Eine Pause beginnt, wenn der PC den Schritt davor bekommen hat.** Sie ist auf wenige Millisekunden genau.
-- **Drücke dieselbe Kombination noch einmal, um** ein laufendes Makro **zu stoppen.** Alle seine Tasten werden losgelassen. Das passiert auch,
-  wenn der PC schlafen geht.
-- **Es läuft immer nur ein Makro.** Solange es läuft, startet Drehen am Regler kein weiteres.
+- **Drücke dieselbe Kombination noch einmal, um** ein laufendes Makro **zu stoppen.** Jede andere Kombination, die ein Makro startet, stoppt es
+  ebenfalls. Alle seine Tasten werden losgelassen. Das passiert auch, wenn der PC schlafen geht.
+- **Es läuft immer nur ein Makro.** Drehen am Regler startet dann kein weiteres und stoppt es auch nicht.
 - Tasten, die am Ende noch gedrückt sind, werden automatisch losgelassen.
 - Möglich sind bis zu 64 Makros mit zusammen 3000 einzelnen Ereignissen. Eine Taste tippen sind zwei Ereignisse.
 - Makros enthalten **Tasten, keine Buchstaben**. Was erscheint, hängt vom Tastaturlayout des PCs ab.

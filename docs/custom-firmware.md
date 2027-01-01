@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `bugfix` | 0003 | original 0002 + fixes for brightness and light switch | yes, in the emulator and on the keyboard |
 | `lamparray` | 0004 | 0003 + Windows Dynamic Lighting without a driver | yes, in the emulator and on the keyboard |
-| `custom` | you choose | [your own selection](#your-own-selection) of patches, knob settings and Fn combinations | in the emulator, when you build it. Not on a keyboard. |
+| `custom` | you choose | [your own selection](#your-own-selection) of patches, knob functions, Fn combinations and macros | in the emulator, when you build it. Not on a keyboard. |
 
 The way back to the original 0002 with the update script is tested on the keyboard too.
 
@@ -145,7 +145,7 @@ An action can be put on a Fn combination and on every function of the knob.
 - **The names mean the position on a US keyboard.** On a German keyboard, `KeyZ` is the key labelled Y, and `Semicolon` is Ö. The window
   program shows the labels of your own layout.
 - **`F13` to `F24`** do nothing in Windows by themselves. They are useful as free shortcuts in other programs. They cannot be combined with
-  Ctrl, Shift, Alt or Win.
+  Ctrl, Shift, Alt or Win, except in macros.
 - **Cannot be changed:** Fn, Ctrl, Shift, Alt and Esc. Fn + Esc starts the factory reset of the keyboard.
 - `LightOnOff` switches the light like holding the knob does. It stores nothing.
 
@@ -174,8 +174,9 @@ program can [record](../src/Gmmk3FirmwareBuilder/README.md#macros) macros. In th
 | `media:Mute`, `mouse:Left` | every action for media and mouse |
 
 - **Pauses start when the PC has received the step before.** They are exact to a few milliseconds.
-- **Press the same combination again to stop** a running macro. All its keys are released. They are also released if the PC goes to sleep.
-- **Only one macro runs at a time.** While it runs, turning the knob does not start another one.
+- **Press the same combination again to stop** a running macro. Any other combination that starts a macro stops it too. All its keys are
+  released. They are also released if the PC goes to sleep.
+- **Only one macro runs at a time.** Turning the knob neither starts another one nor stops it.
 - Keys that are still held at the end are released automatically.
 - Up to 64 macros with 3000 single events in total are possible. Tapping a key is two events.
 - Macros contain **keys, not letters**. What appears depends on the keyboard layout of the PC.

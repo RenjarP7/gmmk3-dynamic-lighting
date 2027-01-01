@@ -93,7 +93,7 @@ python3 helper-scripts/build/build_firmware.py
 | `bugfix/USB/` | 0003 | original 0002 + fixes for brightness and light switch |
 | `lamparray/USB/` | 0004 | 0003 + Dynamic Lighting without a driver |
 
-**Your own selection:** choose the patches, the version number and your own Fn combinations in the
+**Your own selection:** choose the patches, the version number, knob functions, Fn combinations and macros in the
 [window program](#5-gmmk3firmwarebuilder), or write a [`custom-firmware.json`](custom-firmware.md#your-own-selection) and build it with
 
 ```bash
@@ -131,7 +131,8 @@ dotnet build src\Gmmk3FirmwareBuilder -c Release
 build\dotnet\bin\Gmmk3FirmwareBuilder\release\Gmmk3FirmwareBuilder.exe
 ```
 
-A window opens in which you choose what goes into your firmware. One click builds and tests it. It never flashes the keyboard, see the
+A window opens in which you choose what goes into your firmware. One click builds and tests it. It starts in English and can be switched to
+German. It never flashes the keyboard, see the
 [guide for Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/README.md).
 
 ## Start over
