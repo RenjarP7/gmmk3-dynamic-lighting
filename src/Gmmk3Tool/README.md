@@ -194,7 +194,7 @@ Sets after how many minutes without a key press the lights go off. There are nin
 | `--send` | switch | off | really sends, after you type `SEND` |
 
 **All nine times are always replaced.** 255 minutes (4 h 15 min) is the longest time, there is no "never". If you use both parameters,
-the last one counts. Works only with firmware 0002 to 0004, because 0001 stores the times differently.
+the last one counts. Works with firmware 0002 and everything built from it, but not with 0001, which stores the times differently.
 
 ## Recovery commands
 
@@ -251,7 +251,7 @@ Replaces the firmware in the chip. It is meant for the case that the keyboard do
 | Parameter | Values | Default | Effect |
 |---|---|---|---|
 | `--image` | file | **required** | the firmware. Only the originals 0001 and 0002 and your own builds are accepted, checked by SHA-256. |
-| `--manifest` | file | none | `build\firmware\manifest.json`. **Required for your own builds** 0003 and 0004, because their checksums are in there. |
+| `--manifest` | file | none | `build\firmware\manifest.json`. **Required for your own builds** (0003, 0004 and `custom`), because their checksums are in there. |
 | `--backup` | file | `gmmk3_flash_backup_<date>_<time>.bin` in the current folder | where the whole chip is saved first. An existing file is not overwritten, the tool stops instead. |
 | `--simulate` | full dump of 256 KB | none | tries everything with a copy of this dump in memory. The keyboard and the file are not touched. Cannot be combined with `--send`. |
 | `--send` | switch | off | really writes |

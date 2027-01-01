@@ -8,6 +8,7 @@ Unofficial tools for the **Glorious GMMK 3 100% ISO wired** (`342D:E3D1`):
 - **Brightness bug fix** for firmware 0002: the LEDs no longer jump to 100% after the PC sleeps or restarts
 - **Gmmk3Tool**, a command line tool for colours, profiles and standby times
 - **Firmware updates without Glorious CORE**
+- **Your own firmware**: choose the patches, version number, knob settings and new Fn combinations in a window
 
 > [!WARNING]
 > This project is not affiliated with Glorious. Flashing firmware is **at your own risk**: it can make the keyboard unusable
@@ -25,6 +26,7 @@ the result, because most of it belongs to Glorious.
 | Dynamic Lighting driver | works on the keyboard, keys, logo and side lights |
 | Firmware 0003: fixes for brightness and light switch | tested on the keyboard: the brightness survives a USB restart |
 | Firmware 0004: the same fixes + Dynamic Lighting | tested on the keyboard: Windows finds it without a driver and can use the full brightness |
+| Your own selection of patches and Fn combinations | tested in the emulator only |
 | Way back to the original 0002 with the update script | tested on the keyboard |
 | Emergency recovery with `dfu-write`, only if the keyboard does not respond any more | reading (`dfu-read`) works on the keyboard, writing is only tested against a simulated chip |
 
@@ -36,6 +38,7 @@ the result, because most of it belongs to Glorious.
 | Correct brightness without changing the firmware | the [autostart helper](docs/custom-firmware.md#without-flashing-autostart-helper) |
 | Correct brightness, fixed at the source | [firmware 0003](docs/custom-firmware.md) |
 | Everything without driver and helper | [firmware 0004](docs/custom-firmware.md) |
+| Only certain patches, other knob settings or your own Fn combinations | [your own selection](docs/custom-firmware.md#your-own-selection) |
 
 ## Tip: switch the light off with the knob
 
@@ -56,7 +59,7 @@ $tool = "build\dotnet\bin\Gmmk3Tool\release\Gmmk3Tool.exe"
 ```
 
 Commands that change something only print what they would do. They need `--send` to really send it, and most also ask for a
-typed confirmation. The one exception is `restore`, which sends right away. The programs and scripts currently print German messages.
+typed confirmation. The one exception is `restore`, which sends right away.
 
 ## Emergency: the keyboard does not respond
 
@@ -67,8 +70,9 @@ Hold **Space + B** while plugging in the keyboard. This starts its recovery mode
 
 - **[Build it yourself](docs/building.md)**: what each part does, what you need, all build commands
 - [Gmmk3Tool](src/Gmmk3Tool/README.md) and [Gmmk3Restore](src/Gmmk3Restore/README.md): every command, parameter and its effect
+- [Gmmk3FirmwareBuilder](src/Gmmk3FirmwareBuilder/README.md): put together your own firmware
 - [Dynamic Lighting driver](docs/dynamic-lighting.md): install, remove
-- [Custom firmware](docs/custom-firmware.md): the bug, flash, go back
+- [Custom firmware](docs/custom-firmware.md): the bug, your own selection, Fn combinations, QMK or not, flash, go back
 - [Protocol and Gmmk3Tool](docs/protocol.md): commands, LED numbers, flash wear
 - [Helper scripts](helper-scripts/README.md): what each script does and changes, all parameters
 - [Glorious files you need](vendor/README.md)
@@ -80,7 +84,8 @@ Hold **Space + B** while plugging in the keyboard. This starts its recovery mode
 | **`src/`** | **the source code** |
 | `src/Gmmk3Tool/` | command line tool |
 | `src/Gmmk3Restore/` | restores the brightness after Windows starts |
-| `src/Gmmk3.Hid/` | library used by both programs |
+| `src/Gmmk3FirmwareBuilder/` | window program for your own firmware |
+| `src/Gmmk3.Hid/` | library used by the programs |
 | `src/Gmmk3LampArray/` | Dynamic Lighting driver (UMDF2) |
 | `src/firmware-patch/` | code that is added to the firmware |
 | **`helper-scripts/`** | **helper scripts** for building, installing and flashing, not programs of their own |

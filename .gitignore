@@ -13,6 +13,9 @@ __pycache__/
 !/vendor/Readme_de.md
 /local/
 
+# your own selection for build_firmware.py --config
+/custom-firmware*.json
+
 # binaries, packages, certificates and logs, wherever they are
 *.bin
 *.hex

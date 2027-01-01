@@ -1,8 +1,14 @@
 // Additions to the Glorious GMMK 3 100% ISO wired firmware v0002 (WB32FQ95, Cortex-M3).
 // This code is linked behind the original image; build_firmware.py redirects single BL instructions of the original to it.
 //
-// VARIANT_LAMPARRAY=0: only the fixes for brightness and light switch.
-// VARIANT_LAMPARRAY=1: these fixes + native HID LampArray (Windows Dynamic Lighting).
+// build_firmware.py switches every part on or off with these macros (1 or 0), see docs/custom-firmware.md:
+//   FIX_BRIGHTNESS      own brightness after USB sleep and after switching the light on
+//   FIX_LIGHT_SWITCH    the keyboard remembers correctly that the light is on again
+//   KNOB_DOUBLE_PRESS   1 = a double press of the knob switches the profile (original), 0 = every press counts at once
+//   PROFILE_KEYS        1 = Fn + Alt + arrow keys switch profile and layer (original), 0 = they do nothing
+//   FN_FUNCTION         needed for PROFILE_KEYS = 0 and for the light switch as Fn combination
+//   LAMPARRAY           native HID LampArray (Windows Dynamic Lighting)
+//   FULL_POWER          Windows gets the whole brightness range, only with LAMPARRAY
 //
 // Rules: no flash writes, no blocking, no use of original RAM except the variables listed below.
 #include <stdint.h>
@@ -21,10 +27,18 @@ typedef uint32_t u32;
 #define EFFECT_TABLE    ((volatile u8 *)0x20001015)       // 19 entries of 0x11 bytes, +0x10 = brightness
 #define EFFECT_COUNT    0x13
 #define LIGHT_ON        (*(volatile u8 *)0x200000F4)      // light switch: 1 on, 0 switched off by holding the knob
-#define KNOB_STATE      (*(volatile u8 *)0x20000000)      // 0 = idle
+#define LIGHT_REQUEST   (*(volatile u8 *)0x200000A7)      // 1 = the main loop switches the light on or off
+#define fw_function          FW(0x08008780, void, int, int, int)    // keyboard functions of the Fn keys: code, type, released
+#define MODIFIERS       (*(volatile u8 *)0x200000AC)      // held together with Fn: 1 Ctrl, 2 Alt
+#define KNOB_STATE      (*(volatile u8 *)0x20000000)      // 0 = idle, 2 = released, waits for a second press
 #define KNOB_TIMER      (*(volatile u16 *)0x20000002)     // ms, counted by the timer interrupt while KNOB_STATE is not 0
 
-#if VARIANT_LAMPARRAY
+#if LAMPARRAY
+#define FRAME_SIZE      216                               // LED driver channels per chip
+static u8 g_painting;           // main loop only: the lamps show Windows colours
+#endif
+
+#if FULL_POWER
 // ---- full power while Windows controls the lamps --------------------------------------------------------------------
 // The keyboard's brightness level (0-20) sets the current of the LED drivers, Windows only sets the colour values below
 // that limit: at level 8 the Windows slider would end at 40 %, at level 0 nothing would light up at all. So the current is
@@ -33,10 +47,6 @@ typedef uint32_t u32;
 #define fw_send_frame   FW(0x080099B8, void, void)        // sends the colours to the LED drivers
 #define BRIGHTNESS      (*(volatile u8 *)0x200000E4)      // 0..20
 #define FULL_CURRENT    252                               // what fw_apply_brightness() writes at level 20
-#define FRAME_SIZE      216                               // LED driver channels per chip
-
-static u8 g_painting;           // main loop only: the lamps show Windows colours, at full power
-
 static void full_power(void)
 {
     fw_fill_leds(3, 2, 0, FRAME_SIZE, FULL_CURRENT);
@@ -60,6 +70,7 @@ void gd_apply_brightness(void)
 // light back on. Called instead of fw_led_wake() at exactly these places.
 // fw_apply_brightness() also stores the value in EFFECT_TABLE[EFFECT]; with the vendor direct mode (0x13) that is one
 // entry behind the end of the table, so use entry 0 for the call and put its byte back.
+#if FIX_BRIGHTNESS || FULL_POWER
 static void apply_own_brightness(void)
 {
     u8 effect = EFFECT;
@@ -73,6 +84,7 @@ static void apply_own_brightness(void)
         EFFECT = effect;
     }
 }
+#endif
 
 // ---- 2. light switch (hold the knob) ----------------------------------------------------------------------------------
 // The original switches the LEDs on after USB sleep and after its own standby, but still remembers "switched off". The
@@ -80,32 +92,59 @@ static void apply_own_brightness(void)
 void gd_led_wake(void)
 {
     fw_led_wake();
+#if FIX_LIGHT_SWITCH
     LIGHT_ON = 1;
-#if VARIANT_LAMPARRAY
+#endif
+#if FULL_POWER
     if (g_painting) {
         full_power();
         return;
     }
 #endif
+#if FIX_BRIGHTNESS
     apply_own_brightness();
+#endif
 }
 
+#if FIX_LIGHT_SWITCH
 // End of the keyboard's own standby. The original applies the brightness itself right after this call.
 void gd_standby_wake(void)
 {
     fw_led_wake();
     LIGHT_ON = 1;
 }
+#endif
 
 // The original does not reset the timer after a short press, so the next hold would be up to 0.5 s too short.
 void gd_knob(int row, int column)
 {
+#if !KNOB_DOUBLE_PRESS
+    if (KNOB_STATE == 2) KNOB_TIMER = 500;      // do not wait for a second press
+#endif
     fw_knob(row, column);
     if (KNOB_STATE == 0) KNOB_TIMER = 0;
 }
 
-#if VARIANT_LAMPARRAY
-// ---- 3. LampArray ---------------------------------------------------------------------------------------------------
+// ---- 3. Fn keys -------------------------------------------------------------------------------------------------------
+// New Fn combinations are only entries in the Fn tables of the original, see build_firmware.py. Code is needed for two things:
+// the original has no Fn function for the light switch, and no way to switch off Fn + Alt + arrow keys.
+#if FN_FUNCTION
+#define LIGHT_ON_OFF    0x40                // new function code, see fn-actions.json
+void gd_function(int code, int type, int released)
+{
+    if (code == LIGHT_ON_OFF) {
+        if (!released) LIGHT_REQUEST = 1;
+        return;
+    }
+#if !PROFILE_KEYS
+    if (MODIFIERS == 2 && !released && (code == 1 || code == 2 || code == 8 || code == 9)) return;
+#endif
+    fw_function(code, type, released);
+}
+#endif
+
+#if LAMPARRAY
+// ---- 4. LampArray ---------------------------------------------------------------------------------------------------
 #define fw_get_hid_descriptor FW(0x0800F588, const void *, int, int, u16 *)
 #define fw_get_report         FW(0x0800F634, int, void)
 #define fw_set_report         FW(0x0800F6A0, int, int)
@@ -297,14 +336,18 @@ void gd_loop_end(int activity)
         if (!g_painting) {      // take over: first the new colours, then full power, so the own effect does not flash up
             g_painting = 1;
             paint();
+#if FULL_POWER
             fw_send_frame();
             full_power();
+#endif
         } else if (g_dirty) {
             paint();
         }
     } else if (g_painting && USB.state != USB_SUSPENDED) {
         g_painting = 0;         // give back: first the own brightness, then the own colours
+#if FULL_POWER
         apply_own_brightness();
+#endif
         for (int i = 0; i < FRAME_SIZE; i++) FRAME_CHAIN1[i] = FRAME_CHAIN2[i] = 0;
         fw_render();        // the profile effect was never changed, it simply continues
     }

@@ -12,9 +12,10 @@ Everything you build goes to the folder `build/`, which Git ignores. Building do
 | [**Gmmk3Tool**](#1-gmmk3tool) | Command line tool: sets colours, profiles and standby times, and rescues the keyboard after a failed update | yes, start here |
 | [**Gmmk3Restore**](#2-gmmk3restore) | Small program without a window. Applies your stored brightness again after Windows starts | only with the original firmware |
 | [**Driver**](#3-dynamic-lighting-driver) | Makes the keyboard appear in *Windows Dynamic Lighting* | only for Dynamic Lighting without new firmware |
-| [**Firmware**](#4-firmware) | Fixes the bugs with brightness and light switch in the keyboard itself (0003) and adds Dynamic Lighting (0004) | optional, at your own risk |
+| [**Firmware**](#4-firmware) | Fixes the bugs with brightness and light switch in the keyboard itself (0003), adds Dynamic Lighting (0004), or contains exactly the patches you choose | optional, at your own risk |
+| [**Gmmk3FirmwareBuilder**](#5-gmmk3firmwarebuilder) | Window for choosing patches, version number, knob settings and Fn combinations | only if you want your own selection |
 
-`src/Gmmk3.Hid` is a shared library. It is built automatically together with the two programs.
+`src/Gmmk3.Hid` is a shared library. It is built automatically together with the programs.
 
 First get the source code, and run all commands in its main folder:
 
@@ -92,6 +93,16 @@ python3 helper-scripts/build/build_firmware.py
 | `bugfix/USB/` | 0003 | original 0002 + fixes for brightness and light switch |
 | `lamparray/USB/` | 0004 | 0003 + Dynamic Lighting without a driver |
 
+**Your own selection:** choose the patches, the version number and your own Fn combinations in the
+[window program](#5-gmmk3firmwarebuilder), or write a [`custom-firmware.json`](custom-firmware.md#your-own-selection) and build it with
+
+```bash
+python3 helper-scripts/build/build_firmware.py --config custom-firmware.json
+python3 helper-scripts/build/test_firmware.py custom
+```
+
+The result is in `build/firmware/custom/USB/`.
+
 **What the script does:** it checks that your file is the unchanged original, redirects a few function calls and appends the
 compiled code from `src/firmware-patch/hooks.c`. The bootloader is not part of the file and is not changed.
 
@@ -105,12 +116,24 @@ script checks this checksum. With another compiler version the file can differ, 
 python3 helper-scripts/build/test_firmware.py
 ```
 
-You can also run single parts, even at the same time: `original`, `bugfix`, `lamparray`, `effects0` to `effects6`, `compare0` to
+You can also run single parts, even at the same time: `original`, `actions0`, `actions1`, `bugfix`, `lamparray`, `custom`, `effects0` to `effects6`, `compare0` to
 `compare6`, `stress1`, `stress2` and so on. The [script guide](../helper-scripts/README.md#test_firmwarepy) explains each part.
 
 **Do not share the finished firmware files.** Most of their content belongs to Glorious.
 How to flash them and how to go back is described in [custom-firmware.md](custom-firmware.md).
 
+## 5. Gmmk3FirmwareBuilder
+
+**You need:** the .NET 8 SDK as for Gmmk3Tool, and everything from [4. Firmware](#4-firmware)
+
+```powershell
+dotnet build src\Gmmk3FirmwareBuilder -c Release
+build\dotnet\bin\Gmmk3FirmwareBuilder\release\Gmmk3FirmwareBuilder.exe
+```
+
+A window opens in which you choose what goes into your firmware. One click builds and tests it. It never flashes the keyboard, see the
+[guide for Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/README.md).
+
 ## Start over
 
-Delete the folder `build/`. If you use the brightness autostart, remove that first, because it starts the program from there.
+Delete the folder `build/`. Your own selection stays, if you saved it as `custom-firmware.json` in the main folder. If you use the brightness autostart, remove that first, because it starts the program from there.

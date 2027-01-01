@@ -199,7 +199,7 @@ Stellt ein, nach wie vielen Minuten ohne Tastendruck das Licht ausgeht. Es gibt 
 | `--send` | Schalter | aus | sendet wirklich, nachdem du `SEND` eingetippt hast |
 
 **Es werden immer alle neun Zeiten ersetzt.** 255 Minuten (4 h 15 min) ist die längste Zeit, „nie“ gibt es nicht. Gibst du beide
-Parameter an, gilt der letzte. Das geht nur mit Firmware 0002 bis 0004, denn 0001 speichert die Zeiten anders.
+Parameter an, gilt der letzte. Das geht mit Firmware 0002 und allem, was daraus gebaut ist, aber nicht mit 0001, denn 0001 speichert die Zeiten anders.
 
 ## Rettungsbefehle
 
@@ -258,7 +258,7 @@ Ersetzt die Firmware im Chip. Es ist für den Fall gedacht, dass die Tastatur ni
 | Parameter | Werte | Standard | Wirkung |
 |---|---|---|---|
 | `--image` | Datei | **Pflicht** | die Firmware. Es nimmt nur die Originale 0001 und 0002 und deine eigenen Builds an, geprüft per SHA-256. |
-| `--manifest` | Datei | keine | `build\firmware\manifest.json`. **Pflicht für deine eigenen Builds** 0003 und 0004, denn dort stehen ihre Prüfsummen. |
+| `--manifest` | Datei | keine | `build\firmware\manifest.json`. **Pflicht für deine eigenen Builds** (0003, 0004 und `custom`), denn dort stehen ihre Prüfsummen. |
 | `--backup` | Datei | `gmmk3_flash_backup_<Datum>_<Zeit>.bin` im aktuellen Ordner | wohin vorher der ganze Chip gesichert wird. Eine vorhandene Datei wird nicht überschrieben, das Programm bricht dann ab. |
 | `--simulate` | vollständiger Auszug mit 256 KB | keiner | probiert alles an einer Kopie dieses Auszugs im Speicher aus. Tastatur und Datei bleiben unberührt. Geht nicht zusammen mit `--send`. |
 | `--send` | Schalter | aus | schreibt wirklich |

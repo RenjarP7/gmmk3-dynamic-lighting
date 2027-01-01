@@ -13,9 +13,10 @@ installiert und nichts geflasht.
 | [**Gmmk3Tool**](#1-gmmk3tool) | Kommandozeilenprogramm: stellt Farben, Profile und Standby-Zeiten ein und rettet die Tastatur nach einem misslungenen Update | ja, fang hier an |
 | [**Gmmk3Restore**](#2-gmmk3restore) | Kleines Programm ohne Fenster. Stellt nach dem Windows-Start deine gespeicherte Helligkeit wieder her | nur mit der Original-Firmware |
 | [**Treiber**](#3-treiber-für-dynamic-lighting) | Lässt die Tastatur in *Windows Dynamic Lighting* erscheinen | nur für Dynamic Lighting ohne neue Firmware |
-| [**Firmware**](#4-firmware) | Behebt die Fehler bei Helligkeit und Lichtschalter in der Tastatur selbst (0003) und ergänzt Dynamic Lighting (0004) | freiwillig, auf eigene Gefahr |
+| [**Firmware**](#4-firmware) | Behebt die Fehler bei Helligkeit und Lichtschalter in der Tastatur selbst (0003), ergänzt Dynamic Lighting (0004) oder enthält genau die Patches, die du auswählst | freiwillig, auf eigene Gefahr |
+| [**Gmmk3FirmwareBuilder**](#5-gmmk3firmwarebuilder) | Fenster zum Auswählen von Patches, Versionsnummer, Drehregler-Einstellungen und Fn-Kombinationen | nur für deine eigene Auswahl |
 
-`src/Gmmk3.Hid` ist eine gemeinsame Bibliothek. Sie wird mit den beiden Programmen automatisch gebaut.
+`src/Gmmk3.Hid` ist eine gemeinsame Bibliothek. Sie wird mit den Programmen automatisch gebaut.
 
 Hol dir zuerst den Quellcode und führe alle Befehle im Hauptordner aus:
 
@@ -96,6 +97,16 @@ python3 helper-scripts/build/build_firmware.py
 | `bugfix/USB/` | 0003 | Original 0002 + Helligkeit und Lichtschalter behoben |
 | `lamparray/USB/` | 0004 | 0003 + Dynamic Lighting ohne Treiber |
 
+**Deine eigene Auswahl:** Wähle Patches, Versionsnummer und eigene Fn-Kombinationen im [Fenster-Programm](#5-gmmk3firmwarebuilder). Oder
+schreibe eine [`custom-firmware.json`](custom-firmware_de.md#deine-eigene-auswahl) und baue sie mit
+
+```bash
+python3 helper-scripts/build/build_firmware.py --config custom-firmware.json
+python3 helper-scripts/build/test_firmware.py custom
+```
+
+Das Ergebnis liegt in `build/firmware/custom/USB/`.
+
 **Was das Skript macht:** Es prüft, ob deine Datei das unveränderte Original ist, leitet einige Funktionsaufrufe um und hängt den
 übersetzten Code aus `src/firmware-patch/hooks.c` an. Der Bootloader ist nicht in der Datei enthalten und bleibt unverändert.
 
@@ -109,13 +120,25 @@ Update-Skript prüft diese Prüfsumme. Mit einer anderen Compiler-Version kann d
 python3 helper-scripts/build/test_firmware.py
 ```
 
-Du kannst auch einzelne Teile starten, sogar gleichzeitig: `original`, `bugfix`, `lamparray`, `effects0` bis `effects6`,
+Du kannst auch einzelne Teile starten, sogar gleichzeitig: `original`, `actions0`, `actions1`, `bugfix`, `lamparray`, `custom`, `effects0` bis `effects6`,
 `compare0` bis `compare6`, `stress1`, `stress2` und so weiter. Die [Skript-Anleitung](../helper-scripts/Readme_de.md#test_firmwarepy)
 erklärt jeden Teil.
 
 **Gib die fertigen Firmware-Dateien nicht weiter.** Der größte Teil davon gehört Glorious.
 Wie du sie flashst und wieder zurückkommst, steht in [Eigene Firmware](custom-firmware_de.md).
 
+## 5. Gmmk3FirmwareBuilder
+
+**Du brauchst:** das .NET 8 SDK wie für Gmmk3Tool und alles aus [4. Firmware](#4-firmware)
+
+```powershell
+dotnet build src\Gmmk3FirmwareBuilder -c Release
+build\dotnet\bin\Gmmk3FirmwareBuilder\release\Gmmk3FirmwareBuilder.exe
+```
+
+Es öffnet sich ein Fenster, in dem du auswählst, was in deine Firmware kommt. Ein Klick baut und testet sie. Die Tastatur flasht es nie,
+siehe [Anleitung für Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/Readme_de.md).
+
 ## Von vorn anfangen
 
-Lösche den Ordner `build/`. Nutzt du den Autostart für die Helligkeit, entferne ihn vorher, denn er startet das Programm von dort.
+Lösche den Ordner `build/`. Deine eigene Auswahl bleibt, wenn du sie als `custom-firmware.json` im Hauptordner gespeichert hast. Nutzt du den Autostart für die Helligkeit, entferne ihn vorher, denn er startet das Programm von dort.

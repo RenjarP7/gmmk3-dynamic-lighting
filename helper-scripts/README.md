@@ -10,7 +10,7 @@ does and what it changes.
 |---|---|---|---|
 | **`build/`** | | | |
 | [`Build-Driver.ps1`](#build-driverps1) | builds the Dynamic Lighting driver | `build/` and the generated `Lamps.g.h` | no |
-| [`build_firmware.py`](#build_firmwarepy) | builds firmware 0003 and 0004 from your own original | `build/` | no |
+| [`build_firmware.py`](#build_firmwarepy) | builds firmware 0003 and 0004, or your own selection, from your own original | `build/` | no |
 | [`test_firmware.py`](#test_firmwarepy) | tests the firmware in an emulator | nothing | no |
 | **`firmware-update/`** | | | |
 | [`Start-Gmmk3FirmwareUpdate.ps1`](#start-gmmk3firmwareupdateps1) | checks a firmware package | nothing | no |
@@ -72,10 +72,19 @@ Builds the patched firmware from your own copy of the original 0002. It flashes 
 2. Compiles `src/firmware-patch/hooks.c` with the ARM compiler, once for each variant.
 3. Redirects a few function calls of the original to the new code, changes the version number and appends the new code. Every place
    is compared with the expected old content first. If something is different, the script stops.
-4. Writes two packages to `build/firmware/<variant>/USB/`, each with the `.bin`, a matching `info.ini` and `FWUpdate.exe`.
-5. Writes `build/firmware/manifest.json` with size, checksums and every changed place.
+4. Writes one package per variant to `build/firmware/<variant>/USB/`, each with the `.bin`, a matching `info.ini` and `FWUpdate.exe`.
+5. Writes `build/firmware/manifest.json` with size, checksums, the chosen patches and every changed place.
 
-It has **no parameters** and always builds both variants.
+| Parameter | Values | Default | Effect |
+|---|---|---|---|
+| *(none)* | | | builds the two fixed variants `bugfix` (0003) and `lamparray` (0004) |
+| `--config` | file | none | builds only the variant `custom`, with the patches, version number, knob settings and Fn combinations of this file. The format is explained in [your own selection](../docs/custom-firmware.md#your-own-selection). An earlier `custom` build is replaced, 0003 and 0004 stay. |
+
+```bash
+python3 helper-scripts/build/build_firmware.py --config custom-firmware.json
+```
+
+The window program [Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/README.md) writes this file and starts the script for you.
 
 The build is **reproducible**: the same source code and the same compiler (arm-none-eabi-gcc 14.2.1) always give exactly the same
 files. That is why the update script can check fixed checksums. Another compiler version can give a different file, see
@@ -83,15 +92,17 @@ files. That is why the update script can check fixed checksums. Another compiler
 
 ### test_firmware.py
 
-Runs the original and your two builds in an ARM emulator and compares them. No keyboard is needed or touched. Build the firmware
+Runs the original and your builds in an ARM emulator and compares them. No keyboard is needed or touched. Build the firmware
 first. The script ends with the number of passed checks; its exit code is 0 only if all of them passed.
 
 | Argument | What it tests |
 |---|---|
 | *(none)* | everything below, one after the other (several minutes) |
 | `original` | the bugs with brightness and light switch really appear with the original |
-| `bugfix` | 0003: brightness, light switch of the knob, all USB answers compared with the original, the update process with the bootloader code |
+| `actions0`, `actions1` | every action that you can put on a Fn key: does the PC, or the keyboard, get exactly this? Half of them each. |
+| `bugfix` | 0003: brightness, light switch of the knob, every key with and without Fn, all USB answers compared with the original, the update process with the bootloader code |
 | `lamparray` | the same for 0004, plus the whole Windows Dynamic Lighting interface |
+| `custom` | your own selection: everything above that fits the chosen patches, and your own Fn combinations |
 | `effects0` ... `effects6` | 0004: every keyboard effect continues correctly after Windows lets go of the lights |
 | `compare0` ... `compare6` | 0004 without Dynamic Lighting behaves exactly like 0003: same memory, LEDs, brightness and flash |
 | `stress1`, `stress2`, ... | 0004: random keys, sleep and USB traffic at random moments; every number is a different random run |
@@ -111,15 +122,16 @@ the keyboard.
 Checks a firmware package and, **only with `-Update`**, flashes it. The flashing itself is done by the official `FWUpdate.exe`; the
 script only starts it, gives the start command and shows the progress. Glorious CORE is not needed.
 
-It knows these three versions and compares every file with a fixed checksum:
+It knows these three versions and compares every file with a fixed checksum. In addition there is your own selection, `custom`:
 
 | `-Variant` | Version | Content | Folder | SHA-256 of the `.bin` |
 |---|---|---|---|---|
 | `original` | 0002 | unchanged file from Glorious | `vendor\` | `528500099FCD6B5E...` |
 | `bugfix` | 0003 | fixes for brightness and light switch | `build\firmware\bugfix\USB\` | `1BA12624AC3550CC...` |
 | `lamparray` | 0004 | the same fixes + Dynamic Lighting without a driver | `build\firmware\lamparray\USB\` | `F42FBD3B6CD38ABE...` |
+| `custom` | yours | [your own selection](../docs/custom-firmware.md#your-own-selection) | `build\firmware\custom\USB\` | the one your last build wrote to `manifest.json` |
 
-All three are tested on the keyboard with this script, `original` also as the way back.
+The first three are tested on the keyboard with this script, `original` also as the way back.
 
 The full checksums are at the top of the script. `FWUpdate.exe` and `info.ini` are checked in the same way.
 
@@ -133,9 +145,10 @@ The full checksums are at the top of the script. `FWUpdate.exe` and `info.ini` a
 
 - all checksums and values are correct
 - exactly one keyboard is connected, and it is not in the recovery mode
-- the keyboard has version 0001 to 0004, but not the one you want to flash (except with `-Reinstall`)
-- coming from 0001, the target is the original 0002 (0003 and 0004 need 0002 first)
-- for 0004, the Dynamic Lighting driver is not installed any more
+- the keyboard does not have the version you want to flash already (except with `-Reinstall`). If it has a version the script does not know,
+  such as an earlier build of your own, you get a warning.
+- coming from 0001, the target is the original 0002 (all other variants need 0002 first)
+- for a firmware with Dynamic Lighting, the driver is not installed any more
 - `FWUpdate.exe`, Glorious CORE, Gmmk3Tool and Gmmk3Restore are not running
 
 Then you have to type `UPDATE`. The keyboard does not react for about a minute and reports the new version at the end.
@@ -144,10 +157,10 @@ that it never interrupts a write.
 
 | Parameter | Values | Default | Effect |
 |---|---|---|---|
-| `-Variant` | `original`, `bugfix`, `lamparray` | `original` | which firmware is checked or flashed |
+| `-Variant` | `original`, `bugfix`, `lamparray`, `custom` | `original` | which firmware is checked or flashed |
 | `-Update` | switch | off | really flashes. Without it, nothing is changed. |
 | `-AllowOwnBuild` | switch | off | only for `bugfix` and `lamparray`: also accepts a `.bin` with a different checksum if it is the one your last build wrote to `manifest.json`. Needed with another compiler version or changed source code. Such a file is **not** the tested one, so run `test_firmware.py` first. Damaged files are still rejected. |
-| `-Reinstall` | switch | off | also flashes the version that the keyboard already has. Needed after a new build, because the version number stays the same. |
+| `-Reinstall` | switch | off | also flashes the version that the keyboard already has. Needed after a new build with the same version number. |
 | `-PackageDir` | folder | see table above | takes the package from another folder. The checksums must be correct there too. |
 | `-Port` | number | `8124` | local port for talking to `FWUpdate.exe`. The program always uses 8124, so do not change it for normal use. |
 
@@ -156,6 +169,8 @@ that it never interrupts a write.
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant lamparray
 # flash 0003
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant bugfix -Update
+# flash your own selection
+powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant custom -Update
 # back to the original 0002
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Update
 ```
@@ -186,7 +201,7 @@ You can run it again after a new build; it then updates the driver. Needs the Wi
 
 ### Uninstall-Gmmk3LampArray.ps1
 
-Removes the virtual device, the driver and the certificates again. Run it as administrator, and always before you flash firmware 0004.
+Removes the virtual device, the driver and the certificates again. Run it as administrator, and always before you flash a firmware with Dynamic Lighting.
 It has no parameters. Files in `build/` stay.
 
 ---

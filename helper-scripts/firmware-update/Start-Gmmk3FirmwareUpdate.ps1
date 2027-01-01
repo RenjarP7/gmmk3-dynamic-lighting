@@ -32,9 +32,10 @@
     Administrator rights are not needed.
 
 .PARAMETER Variant
-    original  = official Glorious package 0002 from vendor (default, also the way back from 0003/0004)
+    original  = official Glorious package 0002 from vendor (default, also the way back from every other version)
     bugfix    = your build 0003 from build\firmware (fixes for brightness and light switch)
     lamparray = your build 0004 from build\firmware (the same fixes + Dynamic Lighting without a driver)
+    custom    = your own selection from build\firmware (build_firmware.py --config or Gmmk3FirmwareBuilder)
 
 .PARAMETER Update
     Really runs the update. Without this switch the script only checks.
@@ -58,12 +59,14 @@
 .EXAMPLE
     .\Start-Gmmk3FirmwareUpdate.ps1 -Variant bugfix -Update      # flash 0003 (asks first)
 .EXAMPLE
+    .\Start-Gmmk3FirmwareUpdate.ps1 -Variant custom -Update      # flash your own selection
+.EXAMPLE
     .\Start-Gmmk3FirmwareUpdate.ps1 -Update         # flash the original 0002, also the way back
 #>
 [CmdletBinding()]
 param(
     [string]$PackageDir = '',
-    [ValidateSet('original', 'bugfix', 'lamparray')][string]$Variant = 'original',
+    [ValidateSet('original', 'bugfix', 'lamparray', 'custom')][string]$Variant = 'original',
     [switch]$Update,
     [switch]$AllowOwnBuild,
     [switch]$Reinstall,
@@ -99,9 +102,25 @@ $KnownFirmware = @{
 }
 $VersionNames = @{ '0001' = 'old original from Glorious' }
 foreach ($v in $KnownFirmware.Values) { $VersionNames[$v.Version] = $v.Title }
+$repo = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+# Your own selection: version, file and checksums are the ones the last build wrote to manifest.json
+$customBuild = $null
+$manifestPath = Join-Path $repo 'build\firmware\manifest.json'
+if (Test-Path -LiteralPath $manifestPath) {
+    $customBuild = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).PSObject.Properties |
+        Where-Object { $_.Name -eq 'custom' } | ForEach-Object { $_.Value }
+}
+if ($customBuild) {
+    $KnownFirmware['custom'] = @{
+        Version = $customBuild.version; Title = 'your own selection'; Folder = 'build\firmware\custom\USB'
+        Bin = $customBuild.file; BinSha256 = $customBuild.sha256.($customBuild.file); IniSha256 = $customBuild.sha256.'info.ini'
+    }
+    if (-not $VersionNames.ContainsKey($customBuild.version)) { $VersionNames[$customBuild.version] = 'your own selection' }
+}
+elseif ($Variant -eq 'custom') { throw 'There is no custom build yet - first run build_firmware.py --config custom-firmware.json or Gmmk3FirmwareBuilder.' }
 $fwInfo = $KnownFirmware[$Variant]
 $TargetVersion = $fwInfo.Version
-$repo = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$hasLampArray = $Variant -eq 'lamparray' -or ($Variant -eq 'custom' -and $customBuild.config.dynamicLighting)
 # WB32 ROM bootloader ("WB Device in DFU Mode"); the update must NOT be started in this mode
 $RomDfuVid = '342D'; $RomDfuPid = 'DFA0'
 
@@ -182,14 +201,14 @@ if ((Split-Path $bin -Leaf) -ne $fwInfo.Bin) {
 foreach ($item in @(@($bin, $fwInfo.BinSha256), @($exe, $FWUpdateSha256), @($ini, $fwInfo.IniSha256))) {
     $name = Split-Path $item[0] -Leaf
     $h = (Get-FileHash -LiteralPath $item[0] -Algorithm SHA256).Hash
-    if ($h -eq $item[1]) { Write-Host ("SHA256 {0,-45}: OK (known file)" -f $name); continue }
+    if ($h -eq $item[1]) { Write-Host ("SHA256 {0,-45}: OK ({1})" -f $name, $(if ($Variant -eq 'custom' -and $item[0] -ne $exe) { 'same as in manifest.json' } else { 'known file' })); continue }
     Write-Host ("SHA256 {0,-45}: DIFFERENT" -f $name) -ForegroundColor Red
     Write-Host ("    expected {0}`n    found    {1}" -f $item[1], $h)
-    if ($item[0] -eq $bin -and $Variant -ne 'original') {
+    if ($item[0] -eq $bin -and $Variant -eq 'custom') { Write-Warning 'Does not match manifest.json: the file is damaged or was changed. Build it again.' }
+    elseif ($item[0] -eq $bin -and $Variant -ne 'original') {
         # either your own build with another compiler or source code (then manifest.json has the same value) or a damaged file
-        $manifest = Join-Path $repo 'build\firmware\manifest.json'
         $built = $null
-        if (Test-Path -LiteralPath $manifest) { $built = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).$Variant.sha256.($fwInfo.Bin) }
+        if (Test-Path -LiteralPath $manifestPath) { $built = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).$Variant.sha256.($fwInfo.Bin) }
         if ($h -eq $built) {
             if ($AllowOwnBuild) { $ownBuild = $true; Write-Warning 'Your own build, NOT the tested one (matches manifest.json), allowed by -AllowOwnBuild.'; continue }
             Write-Warning 'Matches manifest.json: probably another compiler version or changed source code. See -AllowOwnBuild.'
@@ -197,6 +216,10 @@ foreach ($item in @(@($bin, $fwInfo.BinSha256), @($exe, $FWUpdateSha256), @($ini
         else { Write-Warning 'Does not match manifest.json either: the file is damaged or was changed. Build it again.' }
     }
     $hashOk = $false
+}
+if ($Variant -eq 'custom') {
+    Write-Host "Selected        :" ($customBuild.config | ConvertTo-Json -Compress)
+    Write-Warning 'Your own selection. Nobody has tried exactly this firmware on a keyboard - run test_firmware.py custom first.'
 }
 # values in info.ini that a safe update depends on (see docs/custom-firmware.md)
 $iniOk = ($cfg['VID'] -eq '342d' -and $cfg['PID'] -eq 'e3d1' -and $cfg['VID_BOOTLOADER'] -eq '2442' -and
@@ -216,10 +239,10 @@ foreach ($d in $normal) {
 }
 foreach ($d in $boot)   { Write-Host ("GMMK 3 BOOTLOADER: {0}  (an earlier update was not finished; CONTINUEUPDATE={1})" -f $d.InstanceId, $cfg['CONTINUEUPDATE']) }
 if ($normal.Count -eq 0 -and $boot.Count -eq 0) { Write-Warning "No GMMK 3 (342D:E3D1) and no bootloader found." }
-# driver + 0004 = two LampArrays for the same LEDs
-$driverPresent = $Variant -eq 'lamparray' -and
+# driver + firmware with Dynamic Lighting = two LampArrays for the same LEDs
+$driverPresent = $hasLampArray -and
     [bool](Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains 'Root\Gmmk3LampArray' })
-if ($driverPresent) { Write-Warning 'The Dynamic Lighting driver is still installed. Remove it before 0004: helper-scripts\driver\Uninstall-Gmmk3LampArray.ps1 (as administrator).' }
+if ($driverPresent) { Write-Warning 'The Dynamic Lighting driver is still installed. Remove it before you flash this firmware: helper-scripts\driver\Uninstall-Gmmk3LampArray.ps1 (as administrator).' }
 if ($normal.Count -gt 1) { Write-Warning "More than one GMMK 3 found - please connect only one keyboard." }
 
 if (-not $Update) {
@@ -239,7 +262,11 @@ if (($normal.Count + $boot.Count) -ne 1) { throw "Exactly one GMMK 3 (or its boo
 foreach ($d in $normal) {
     $rev = Get-RevisionFromHardwareId $d
     if ($rev -eq $TargetVersion -and -not $Reinstall) { throw "The keyboard already has firmware $TargetVersion - no update needed. Add -Reinstall to write it again, for example after a new build." }
-    if ($rev -notin @('0001', '0002', '0003', '0004')) { throw "Unexpected firmware version '$rev' - stopped." }
+    if (-not $rev) { throw 'The firmware version of the keyboard could not be read - stopped.' }
+    if (-not $VersionNames.ContainsKey($rev)) {
+        Write-Warning ("The keyboard has firmware $rev, which this script does not know. That is fine if it is an earlier build of your own. " +
+            'If Glorious published it, cancel: this script was not checked with it.')
+    }
     if ($rev -eq '0001' -and $Variant -ne 'original') { throw 'Update to the original 0002 first (standby times, see docs/custom-firmware.md).' }
     $oldRevision = $rev
 }

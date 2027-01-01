@@ -10,6 +10,7 @@
 |---|---|---|---|
 | `bugfix` | 0003 | original 0002 + fixes for brightness and light switch | yes, in the emulator and on the keyboard |
 | `lamparray` | 0004 | 0003 + Windows Dynamic Lighting without a driver | yes, in the emulator and on the keyboard |
+| `custom` | you choose | [your own selection](#your-own-selection) of patches, knob settings and Fn combinations | in the emulator, when you build it. Not on a keyboard. |
 
 The way back to the original 0002 with the update script is tested on the keyboard too.
 
@@ -60,7 +61,8 @@ with every firmware version and with Dynamic Lighting, but you have to hold it f
 
 - **This is the gentle way to switch the light off.** It stores nothing. The Fn brightness keys write to the flash chip at every step.
 - "Off" lasts until you switch it on again, or until the keyboard or the PC wakes up from sleep. Then the light is on again.
-- Pressing the knob shortly or twice works as before.
+- Pressing the knob shortly (mute) or twice (next profile) works as before. You can [change both the hold time and the double
+  press](#your-own-selection).
 
 The patch corrects one more detail: after a short press, the original counts the next hold up to half a second too short.
 
@@ -73,6 +75,102 @@ Firmware 0004 gives Windows the full range while Dynamic Lighting is active. You
 Windows lets go of the lights. During that time the Fn brightness keys only change the stored level, which you see afterwards. Lights
 that you switched off [with the knob](#light-off-and-on-with-the-knob) stay off.
 
+## Your own selection
+
+With the variant `custom` you decide yourself what goes into the firmware. The easiest way is the window program
+[Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/README.md). It writes the file described here and builds and tests the firmware.
+
+Without the window: save this as `custom-firmware.json` in the main folder, change it and [build it](building.md#4-firmware) with
+`--config custom-firmware.json`.
+
+```json
+{
+  "version": "0100",
+  "brightnessFix": true,
+  "lightSwitchFix": true,
+  "dynamicLighting": true,
+  "fullBrightnessForWindows": true,
+  "knobHoldMs": 800,
+  "knobDoublePress": false,
+  "profileKeys": true,
+  "fnKeys": {
+    "KeyB": "keyboard:LightOnOff",
+    "KeyN": "key:F13",
+    "KeyM": "key:Ctrl+Shift+Escape"
+  }
+}
+```
+
+| Setting | Values | If left out | Effect |
+|---|---|---|---|
+| `version` | 4 digits, `0`-`9` and `A`-`F` | **required** | the version number that the keyboard reports. `0000` to `0002` are reserved for the original. Use a new number for every build, then you can see which one is on the keyboard. |
+| `brightnessFix` | `true`, `false` | `false` | fixes [the brightness bug](#the-brightness-bug) |
+| `lightSwitchFix` | `true`, `false` | `false` | the keyboard [remembers correctly](#light-off-and-on-with-the-knob) that the light is on again after sleep |
+| `dynamicLighting` | `true`, `false` | `false` | Windows Dynamic Lighting without a driver |
+| `fullBrightnessForWindows` | `true`, `false` | `false` | Windows gets the [whole brightness range](#brightness-and-dynamic-lighting). Only together with `dynamicLighting`. |
+| `knobHoldMs` | 300 to 10000 | 2700 | how long you hold the knob to switch the light off or on, in milliseconds |
+| `knobDoublePress` | `true`, `false` | `true` | `true`: a double press switches the profile. `false`: every press counts on its own and works at once. The original waits half a second after each press for a second one, so mute reacts faster with `false`. |
+| `profileKeys` | `true`, `false` | `true` | `false`: Fn + Alt + arrow keys no longer switch the profile and layer |
+| `fnKeys` | key and action | none | your own [Fn combinations](#fn-combinations) |
+
+If you leave something out, the keyboard behaves there like the original 0002. A spelling mistake stops the build with a message.
+
+To be able to do only "mute" and "light on / off" with the knob, set `knobDoublePress` to `false`. To rule out an accidental profile
+change completely, also set `profileKeys` to `false`.
+
+### Fn combinations
+
+Each entry in `fnKeys` says what Fn + one key does. Everything you do not list stays as in the original.
+
+| Action | Values | Example |
+|---|---|---|
+| `keyboard:` a function of the keyboard | `LightOnOff`, `BrightnessUp`, `BrightnessDown`, `EffectNext`, `EffectPrevious`, `EffectFaster`, `EffectSlower`, `ColorNext`, `ZonesNext`, `ProfileNext`, `ProfilePrevious`, `LayerNext`, `LayerPrevious`, `WinLock` | `keyboard:LightOnOff` |
+| `media:` media keys and programs | `PlayPause`, `Stop`, `PreviousTrack`, `NextTrack`, `Mute`, `VolumeUp`, `VolumeDown`, `MediaPlayer`, `Calculator`, `Explorer`, `Mail`, `BrowserHome`, `BrowserSearch`, `BrowserBack`, `BrowserForward`, `BrowserRefresh`, `BrowserStop`, `BrowserFavorites` | `media:PlayPause` |
+| `key:` a key, also with `Ctrl`, `Shift`, `Alt` and `Win` | every key of the keyboard and `F13` to `F24` | `key:Ctrl+Shift+Escape` |
+| `mouse:` mouse buttons and wheel | `Left`, `Right`, `Middle`, `Back`, `Forward`, `WheelUp`, `WheelDown` | `mouse:Back` |
+| `none` | | no function |
+
+- **Names of the keys:** a letter key is called `KeyA`, a number key `Digit1`, then there are `F1`, `Space`, `ArrowUp`, `Numpad5`, `Knob` and so
+  on. The complete list is in [`fn-actions.json`](../src/firmware-patch/fn-actions.json).
+- **The names mean the position on a US keyboard.** On a German keyboard, `KeyZ` is the key labelled Y, and `Semicolon` is Ö. The window
+  program shows the labels of your own layout.
+- **`F13` to `F24`** do nothing in Windows by themselves. They are useful as free shortcuts in other programs. They cannot be combined with
+  Ctrl, Shift, Alt or Win.
+- **Cannot be changed:** Fn, Ctrl, Shift, Alt and Esc. Fn + Esc starts the factory reset of the keyboard.
+- `LightOnOff` switches the light like holding the knob does. It stores nothing.
+
+What the original already does:
+
+| Fn + | Function |
+|---|---|
+| F1, F2, F3, F4 | File Explorer, browser home page, calculator, media player |
+| F5, F6, F7, F8 | previous track, next track, play / pause, stop |
+| F9, F10, F11, F12 | mute, quieter, louder, Print |
+| arrow up, down | brighter, darker |
+| arrow left, right | previous effect, next effect |
+| Alt + arrow up, down | switch the layer |
+| Alt + arrow left, right | switch the profile |
+| `KeyZ`, `KeyX` | lighting zones (keys, logo, sides), next colour |
+| `KeyC`, `KeyV` | effect slower, effect faster |
+| Win | lock the Windows key |
+
+### Original firmware or QMK / VIA?
+
+| You want | Better choice |
+|---|---|
+| Some Fn combinations, light switch, Dynamic Lighting, and keep the profiles and effects of Glorious CORE | the original firmware with these patches |
+| Several layers of your own, macros, different functions for tapping and holding a key, or changes without flashing again | QMK with VIA |
+
+These patches only fill in tables that the original already has. That is a small change and easy to check. Anything beyond that, such
+as additional layers or macros, would mean rebuilding foreign machine code piece by piece. QMK is open source and made for exactly this.
+
+What to know about QMK before you switch (as of January 2027):
+
+- The QMK source code of Glorious contains this keyboard (`gmmk/gmmk3/p100/iso`, also for VIA). The official QMK project does not contain the GMMK 3.
+- Windows Dynamic Lighting is not part of QMK yet, there is only an [open draft](https://github.com/qmk/qmk_firmware/pull/22296).
+- It replaces the whole firmware, including the effects and profiles and the connection to Glorious CORE.
+- **Nobody has tried QMK on this keyboard in this project.** Check first that the [recovery mode](#recovery-mode) works.
+
 ## Build
 
 See [Build it yourself: firmware](building.md#4-firmware). With the same compiler version and
@@ -84,7 +182,7 @@ USB timing, the electronics or how Windows reacts.
 1. **Check the way back first:** start the [recovery mode](#recovery-mode) and run `Gmmk3Tool dfu-info --send`. This only reads. If it
    cannot find the chip, do not flash.
 2. Close Glorious CORE and keep a second keyboard ready.
-3. For 0004: [remove the driver](dynamic-lighting.md#remove-as-administrator).
+3. For every firmware with Dynamic Lighting: [remove the driver](dynamic-lighting.md#remove-as-administrator).
 4. Check, then flash. Do not unplug the keyboard during the update.
 
 ```powershell
@@ -94,7 +192,7 @@ powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gm
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant bugfix -Update
 ```
 
-For 0004, use `-Variant lamparray`. The script checks the SHA-256 of every file and stops if one is different. All parameters are
+For 0004, use `-Variant lamparray`, for your own selection `-Variant custom`. The script checks the SHA-256 of every file and stops if one is different. All parameters are
 explained in the [script guide](../helper-scripts/README.md#start-gmmk3firmwareupdateps1).
 
 The script uses the official `FWUpdate.exe`. Without `-Variant` it installs the original 0002, also as a normal update from 0001.

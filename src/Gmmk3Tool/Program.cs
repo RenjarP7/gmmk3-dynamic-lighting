@@ -597,11 +597,13 @@ static int Standby(string[] args)
     if (!send) { Console.WriteLine("Dry run: nothing sent."); return 0; }
     var target = HidEnumerator.Enumerate(Gmmk3Protocol.VendorId, Gmmk3Protocol.ProductId)
         .Single(d => d.UsagePage == Gmmk3Protocol.CommandUsagePage && d.Usage == Gmmk3Protocol.CommandUsage);
-    if (target.VersionNumber is < 0x0002 or > 0x0004)   // 0003 and 0004 are patched builds of 0002
+    if (target.VersionNumber < 0x0002)
     {
-        Console.WriteLine($"Firmware {target.VersionNumber:X4} - this command is only meant for firmware 0002 to 0004. Stopped.");
+        Console.WriteLine($"Firmware {target.VersionNumber:X4} - this command is only meant for firmware 0002 and newer. Stopped.");
         return 2;
     }
+    if (target.VersionNumber > 0x0004)   // 0003, 0004 and own builds with other numbers are patched builds of 0002
+        Console.WriteLine($"Firmware {target.VersionNumber:X4} is not known. Only continue if you built it yourself from 0002.");
     Console.WriteLine("This writes flash sector 0 of the keyboard once (saves the times).");
     Console.Write("Type 'SEND' to send: ");
     if (Console.ReadLine() != "SEND") { Console.WriteLine("Cancelled."); return 1; }

@@ -10,7 +10,7 @@ was es macht und was es ändert. Die Ausgaben der Skripte sind auf Englisch.
 |---|---|---|---|
 | **`build/`** | | | |
 | [`Build-Driver.ps1`](#build-driverps1) | baut den Treiber für Dynamic Lighting | `build/` und die erzeugte `Lamps.g.h` | nein |
-| [`build_firmware.py`](#build_firmwarepy) | baut Firmware 0003 und 0004 aus deinem eigenen Original | `build/` | nein |
+| [`build_firmware.py`](#build_firmwarepy) | baut Firmware 0003 und 0004 oder deine eigene Auswahl aus deinem eigenen Original | `build/` | nein |
 | [`test_firmware.py`](#test_firmwarepy) | testet die Firmware in einem Emulator | nichts | nein |
 | **`firmware-update/`** | | | |
 | [`Start-Gmmk3FirmwareUpdate.ps1`](#start-gmmk3firmwareupdateps1) | prüft ein Firmware-Paket | nichts | nein |
@@ -72,10 +72,19 @@ Baut die gepatchte Firmware aus deiner eigenen Kopie des Originals 0002. Es flas
 2. Übersetzt `src/firmware-patch/hooks.c` mit dem ARM-Compiler, einmal für jede Variante.
 3. Leitet einige Funktionsaufrufe des Originals auf den neuen Code um, ändert die Versionsnummer und hängt den neuen Code an. Jede
    Stelle wird vorher mit dem erwarteten alten Inhalt verglichen. Passt etwas nicht, bricht das Skript ab.
-4. Schreibt zwei Pakete nach `build/firmware/<Variante>/USB/`, jeweils mit der `.bin`, einer passenden `info.ini` und `FWUpdate.exe`.
-5. Schreibt `build/firmware/manifest.json` mit Größe, Prüfsummen und jeder geänderten Stelle.
+4. Schreibt ein Paket je Variante nach `build/firmware/<Variante>/USB/`, jeweils mit der `.bin`, einer passenden `info.ini` und `FWUpdate.exe`.
+5. Schreibt `build/firmware/manifest.json` mit Größe, Prüfsummen, den gewählten Patches und jeder geänderten Stelle.
 
-Es hat **keine Parameter** und baut immer beide Varianten.
+| Parameter | Werte | Standard | Wirkung |
+|---|---|---|---|
+| *(keiner)* | | | baut die beiden festen Varianten `bugfix` (0003) und `lamparray` (0004) |
+| `--config` | Datei | keine | baut nur die Variante `custom`, mit den Patches, der Versionsnummer, den Drehregler-Einstellungen und Fn-Kombinationen aus dieser Datei. Das Format steht unter [deine eigene Auswahl](../docs/custom-firmware_de.md#deine-eigene-auswahl). Ein früherer `custom`-Build wird ersetzt, 0003 und 0004 bleiben. |
+
+```bash
+python3 helper-scripts/build/build_firmware.py --config custom-firmware.json
+```
+
+Das Fenster-Programm [Gmmk3FirmwareBuilder](../src/Gmmk3FirmwareBuilder/Readme_de.md) schreibt diese Datei und startet das Skript für dich.
 
 Der Build ist **reproduzierbar**: Gleicher Quellcode und gleicher Compiler (arm-none-eabi-gcc 14.2.1) ergeben immer genau dieselben
 Dateien. Deshalb kann das Update-Skript feste Prüfsummen prüfen. Eine andere Compiler-Version kann eine andere Datei ergeben, siehe
@@ -83,7 +92,7 @@ Dateien. Deshalb kann das Update-Skript feste Prüfsummen prüfen. Eine andere C
 
 ### test_firmware.py
 
-Führt das Original und deine zwei Builds in einem ARM-Emulator aus und vergleicht sie. Eine Tastatur ist nicht nötig und wird nicht
+Führt das Original und deine Builds in einem ARM-Emulator aus und vergleicht sie. Eine Tastatur ist nicht nötig und wird nicht
 angefasst. Baue vorher die Firmware. Am Ende steht die Zahl der bestandenen Prüfungen; der Exit-Code ist nur 0, wenn alle bestanden
 sind.
 
@@ -91,8 +100,10 @@ sind.
 |---|---|
 | *(keins)* | alles unten nacheinander (einige Minuten) |
 | `original` | die Fehler bei Helligkeit und Lichtschalter treten beim Original wirklich auf |
-| `bugfix` | 0003: Helligkeit, Lichtschalter am Drehregler, alle USB-Antworten im Vergleich zum Original, der Update-Vorgang mit dem Code des Bootloaders |
+| `actions0`, `actions1` | jede Aktion, die du auf eine Fn-Taste legen kannst: Kommt beim PC oder in der Tastatur genau diese an? Jeweils die Hälfte davon. |
+| `bugfix` | 0003: Helligkeit, Lichtschalter am Drehregler, jede Taste mit und ohne Fn, alle USB-Antworten im Vergleich zum Original, der Update-Vorgang mit dem Code des Bootloaders |
 | `lamparray` | dasselbe für 0004, dazu die ganze Windows-Schnittstelle für Dynamic Lighting |
+| `custom` | deine eigene Auswahl: alles oben, was zu den gewählten Patches passt, und deine eigenen Fn-Kombinationen |
 | `effects0` ... `effects6` | 0004: Jeder Effekt der Tastatur läuft richtig weiter, nachdem Windows die Beleuchtung freigibt |
 | `compare0` ... `compare6` | 0004 verhält sich ohne Dynamic Lighting genau wie 0003: gleicher Speicher, gleiche LEDs, Helligkeit und Flash |
 | `stress1`, `stress2`, ... | 0004: zufällige Tasten, Schlaf und USB-Verkehr zu zufälligen Zeitpunkten; jede Nummer ist ein anderer Zufallslauf |
@@ -112,15 +123,16 @@ Ein Emulator kann echtes USB-Timing, die Elektronik und das Verhalten von Window
 Prüft ein Firmware-Paket und flasht es, aber **nur mit `-Update`**. Das Flashen selbst macht das offizielle `FWUpdate.exe`; das Skript
 startet es nur, gibt den Startbefehl und zeigt den Fortschritt. Glorious CORE ist nicht nötig.
 
-Es kennt diese drei Versionen und vergleicht jede Datei mit einer festen Prüfsumme:
+Es kennt diese drei Versionen und vergleicht jede Datei mit einer festen Prüfsumme. Dazu kommt deine eigene Auswahl, `custom`:
 
 | `-Variant` | Version | Inhalt | Ordner | SHA-256 der `.bin` |
 |---|---|---|---|---|
 | `original` | 0002 | unveränderte Datei von Glorious | `vendor\` | `528500099FCD6B5E...` |
 | `bugfix` | 0003 | Helligkeit und Lichtschalter behoben | `build\firmware\bugfix\USB\` | `1BA12624AC3550CC...` |
 | `lamparray` | 0004 | dieselben Korrekturen + Dynamic Lighting ohne Treiber | `build\firmware\lamparray\USB\` | `F42FBD3B6CD38ABE...` |
+| `custom` | deine | [deine eigene Auswahl](../docs/custom-firmware_de.md#deine-eigene-auswahl) | `build\firmware\custom\USB\` | die, die dein letzter Build in `manifest.json` eingetragen hat |
 
-Alle drei sind mit diesem Skript an der Tastatur getestet, `original` auch als Rückweg.
+Die ersten drei sind mit diesem Skript an der Tastatur getestet, `original` auch als Rückweg.
 
 Die vollständigen Prüfsummen stehen oben im Skript. `FWUpdate.exe` und `info.ini` werden genauso geprüft.
 
@@ -134,9 +146,10 @@ Die vollständigen Prüfsummen stehen oben im Skript. `FWUpdate.exe` und `info.i
 
 - alle Prüfsummen und Werte sind richtig
 - genau eine Tastatur ist angeschlossen, und sie ist nicht im Rettungsmodus
-- die Tastatur hat Version 0001 bis 0004, aber nicht die, die du flashen willst (außer mit `-Reinstall`)
-- kommst du von 0001, ist das Ziel das Original 0002 (0003 und 0004 brauchen zuerst 0002)
-- für 0004: Der Treiber für Dynamic Lighting ist nicht mehr installiert
+- die Tastatur hat noch nicht die Version, die du flashen willst (außer mit `-Reinstall`). Hat sie eine Version, die das Skript nicht kennt,
+  etwa einen früheren eigenen Build, bekommst du eine Warnung.
+- kommst du von 0001, ist das Ziel das Original 0002 (alle anderen Varianten brauchen zuerst 0002)
+- für eine Firmware mit Dynamic Lighting: Der Treiber ist nicht mehr installiert
 - `FWUpdate.exe`, Glorious CORE, Gmmk3Tool und Gmmk3Restore laufen nicht
 
 Dann musst du `UPDATE` eintippen. Die Tastatur reagiert etwa eine Minute lang nicht und meldet am Ende die neue Version.
@@ -145,10 +158,10 @@ nie einen Schreibvorgang unterbricht.
 
 | Parameter | Werte | Standard | Wirkung |
 |---|---|---|---|
-| `-Variant` | `original`, `bugfix`, `lamparray` | `original` | welche Firmware geprüft oder geflasht wird |
+| `-Variant` | `original`, `bugfix`, `lamparray`, `custom` | `original` | welche Firmware geprüft oder geflasht wird |
 | `-Update` | Schalter | aus | flasht wirklich. Ohne ihn wird nichts geändert. |
 | `-AllowOwnBuild` | Schalter | aus | nur für `bugfix` und `lamparray`: nimmt auch eine `.bin` mit anderer Prüfsumme an, wenn dein letzter Build sie so in `manifest.json` eingetragen hat. Nötig bei einer anderen Compiler-Version oder geändertem Quellcode. So eine Datei ist **nicht** die getestete, führe also vorher `test_firmware.py` aus. Beschädigte Dateien werden weiterhin abgelehnt. |
-| `-Reinstall` | Schalter | aus | flasht auch die Version, die schon auf der Tastatur ist. Nötig nach einem neuen Build, weil die Versionsnummer gleich bleibt. |
+| `-Reinstall` | Schalter | aus | flasht auch die Version, die schon auf der Tastatur ist. Nötig nach einem neuen Build mit derselben Versionsnummer. |
 | `-PackageDir` | Ordner | siehe Tabelle oben | nimmt das Paket aus einem anderen Ordner. Die Prüfsummen müssen auch dort stimmen. |
 | `-Port` | Zahl | `8124` | lokaler Port für die Verbindung zu `FWUpdate.exe`. Das Programm benutzt immer 8124, ändere ihn also normalerweise nicht. |
 
@@ -157,6 +170,8 @@ nie einen Schreibvorgang unterbricht.
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant lamparray
 # 0003 flashen
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant bugfix -Update
+# deine eigene Auswahl flashen
+powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Variant custom -Update
 # zurück zum Original 0002
 powershell -ExecutionPolicy Bypass -File helper-scripts\firmware-update\Start-Gmmk3FirmwareUpdate.ps1 -Update
 ```
@@ -188,8 +203,8 @@ Nach einem neuen Build kannst du es noch einmal starten, dann aktualisiert es de
 
 ### Uninstall-Gmmk3LampArray.ps1
 
-Entfernt das virtuelle Gerät, den Treiber und die Zertifikate wieder. Starte es als Administrator, und immer bevor du Firmware 0004
-flashst. Es hat keine Parameter. Dateien in `build/` bleiben.
+Entfernt das virtuelle Gerät, den Treiber und die Zertifikate wieder. Starte es als Administrator, und immer bevor du eine Firmware
+mit Dynamic Lighting flashst. Es hat keine Parameter. Dateien in `build/` bleiben.
 
 ---
 
