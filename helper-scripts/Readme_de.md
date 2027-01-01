@@ -78,7 +78,7 @@ Baut die gepatchte Firmware aus deiner eigenen Kopie des Originals 0002. Es flas
 | Parameter | Werte | Standard | Wirkung |
 |---|---|---|---|
 | *(keiner)* | | | baut die beiden festen Varianten `bugfix` (0003) und `lamparray` (0004) |
-| `--config` | Datei | keine | baut nur die Variante `custom`, mit den Patches, der Versionsnummer, den Drehregler-Einstellungen und Fn-Kombinationen aus dieser Datei. Das Format steht unter [deine eigene Auswahl](../docs/custom-firmware_de.md#deine-eigene-auswahl). Ein früherer `custom`-Build wird ersetzt, 0003 und 0004 bleiben. |
+| `--config` | Datei | keine | baut nur die Variante `custom`, mit den Patches, der Versionsnummer, den Drehregler-Einstellungen, Fn-Kombinationen und Makros aus dieser Datei. Das Format steht unter [deine eigene Auswahl](../docs/custom-firmware_de.md#deine-eigene-auswahl). Ein früherer `custom`-Build wird ersetzt, 0003 und 0004 bleiben. |
 
 ```bash
 python3 helper-scripts/build/build_firmware.py --config custom-firmware.json
@@ -101,9 +101,10 @@ sind.
 | *(keins)* | alles unten nacheinander (einige Minuten) |
 | `original` | die Fehler bei Helligkeit und Lichtschalter treten beim Original wirklich auf |
 | `actions0`, `actions1` | jede Aktion, die du auf eine Fn-Taste legen kannst: Kommt beim PC oder in der Tastatur genau diese an? Jeweils die Hälfte davon. |
+| `knob` | baut Testversionen, die jede mögliche Aktion auf den Drehregler legen, und Makros: richtige Funktion, richtige Reihenfolge, richtige Pausen, keine Taste bleibt gedrückt. Braucht den ARM-Compiler. |
 | `bugfix` | 0003: Helligkeit, Lichtschalter am Drehregler, jede Taste mit und ohne Fn, alle USB-Antworten im Vergleich zum Original, der Update-Vorgang mit dem Code des Bootloaders |
 | `lamparray` | dasselbe für 0004, dazu die ganze Windows-Schnittstelle für Dynamic Lighting |
-| `custom` | deine eigene Auswahl: alles oben, was zu den gewählten Patches passt, und deine eigenen Fn-Kombinationen |
+| `custom` | deine eigene Auswahl: alles oben, was zu den gewählten Patches passt, und deine eigenen Fn-Kombinationen, Drehregler-Funktionen und Makros |
 | `effects0` ... `effects6` | 0004: Jeder Effekt der Tastatur läuft richtig weiter, nachdem Windows die Beleuchtung freigibt |
 | `compare0` ... `compare6` | 0004 verhält sich ohne Dynamic Lighting genau wie 0003: gleicher Speicher, gleiche LEDs, Helligkeit und Flash |
 | `stress1`, `stress2`, ... | 0004: zufällige Tasten, Schlaf und USB-Verkehr zu zufälligen Zeitpunkten; jede Nummer ist ein anderer Zufallslauf |

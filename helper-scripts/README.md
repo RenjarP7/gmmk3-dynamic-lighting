@@ -78,7 +78,7 @@ Builds the patched firmware from your own copy of the original 0002. It flashes 
 | Parameter | Values | Default | Effect |
 |---|---|---|---|
 | *(none)* | | | builds the two fixed variants `bugfix` (0003) and `lamparray` (0004) |
-| `--config` | file | none | builds only the variant `custom`, with the patches, version number, knob settings and Fn combinations of this file. The format is explained in [your own selection](../docs/custom-firmware.md#your-own-selection). An earlier `custom` build is replaced, 0003 and 0004 stay. |
+| `--config` | file | none | builds only the variant `custom`, with the patches, version number, knob settings, Fn combinations and macros of this file. The format is explained in [your own selection](../docs/custom-firmware.md#your-own-selection). An earlier `custom` build is replaced, 0003 and 0004 stay. |
 
 ```bash
 python3 helper-scripts/build/build_firmware.py --config custom-firmware.json
@@ -100,9 +100,10 @@ first. The script ends with the number of passed checks; its exit code is 0 only
 | *(none)* | everything below, one after the other (several minutes) |
 | `original` | the bugs with brightness and light switch really appear with the original |
 | `actions0`, `actions1` | every action that you can put on a Fn key: does the PC, or the keyboard, get exactly this? Half of them each. |
+| `knob` | builds test versions that put every possible action on the knob, and macros: right function, right order, right pauses, no key stays pressed. Needs the ARM compiler. |
 | `bugfix` | 0003: brightness, light switch of the knob, every key with and without Fn, all USB answers compared with the original, the update process with the bootloader code |
 | `lamparray` | the same for 0004, plus the whole Windows Dynamic Lighting interface |
-| `custom` | your own selection: everything above that fits the chosen patches, and your own Fn combinations |
+| `custom` | your own selection: everything above that fits the chosen patches, and your own Fn combinations, knob functions and macros |
 | `effects0` ... `effects6` | 0004: every keyboard effect continues correctly after Windows lets go of the lights |
 | `compare0` ... `compare6` | 0004 without Dynamic Lighting behaves exactly like 0003: same memory, LEDs, brightness and flash |
 | `stress1`, `stress2`, ... | 0004: random keys, sleep and USB traffic at random moments; every number is a different random run |

@@ -38,6 +38,13 @@ LED_WAKE = {
 STANDBY_WAKE = {0x0800E668: (0x08007724, 'gd_standby_wake')}    # end of the keyboard's own standby
 KNOB = {0x0800E260: (0x080113B0, 'gd_knob')}            # press and hold of the knob, called in every key scan
 FUNCTION = {0x08010950: (0x08008780, 'gd_function')}    # keyboard functions of the Fn keys
+ACTIONS = {
+    0x0800E9F2: (0x0800EB08, 'gd_tick'),                # interrupt, every millisecond
+    0x08010ED0: (0x08010A58, 'gd_reports'),             # main loop: send reports to the PC
+    0x0800E256: (0x08008130, 'gd_turn'),                # knob turned
+    0x0801140A: (0x080107DC, 'gd_press'),               # knob pressed shortly
+    0x080113CE: (0x080107DC, 'gd_press'),               # and released
+}
 LAMPARRAY = {
     0x0800EF84: (0x0800F588, 'gd_get_hid_descriptor'),
     0x0800EF0E: (0x0800F634, 'gd_get_report'),
@@ -55,10 +62,15 @@ FULL_POWER = {
 HOLD_TIME, ORIGINAL_HOLD_MS = 0x080113E0, 2700          # movw r1, #2700: ms to hold the knob for light off / on
 FN_CODE, FN_TYPE = 0x080123C6, 0x08012348               # tables of the Fn layer, index = LED number of the key
 KNOB_KEY = 20                                           # index of the knob in these tables
+FIRST_MACRO, MAX_MACROS, MAX_STEPS = 0x80, 64, 3000     # function codes of the macros, see hooks.c
+TAP_MS = 20                                             # how long a key is held that a macro only taps
+MAX_WAIT_MS = 60000
 
 # Everything that can be chosen, with the values of the unchanged original (= what is used if a config file leaves it out).
 DEFAULTS = dict(brightnessFix=False, lightSwitchFix=False, dynamicLighting=False, fullBrightnessForWindows=False,
-                knobHoldMs=ORIGINAL_HOLD_MS, knobDoublePress=True, profileKeys=True, fnKeys={})
+                knobHoldMs=ORIGINAL_HOLD_MS, knobDoublePress=True, knobLeft=None, knobRight=None, knobFnLeft=None, knobFnRight=None,
+                knobPress=None, profileKeys=True, fnKeys={}, macros={})
+KNOB_TURNS = 'knobLeft', 'knobRight', 'knobFnLeft', 'knobFnRight'       # None = as in the original
 BUGFIX = {**DEFAULTS, 'version': '0003', 'brightnessFix': True, 'lightSwitchFix': True, 'knobHoldMs': 1500}
 VARIANTS = {
     'bugfix':    BUGFIX,
@@ -74,8 +86,8 @@ def key_numbers():
     keys = {n: int(i) for i, n in re.findall(r'\{\s*(\d+),[^}]*\}, // (\w+)', text) if not re.match(r'Badge|Side[LR]\d', n)}
     return {**keys, 'Knob': KNOB_KEY}
 
-def fn_entry(action, actions):
-    """'key:Ctrl+Shift+Escape', 'media:Mute', 'mouse:Back', 'keyboard:LightOnOff' or 'none' -> (code, type) in the Fn tables."""
+def fn_entry(action, actions, macros=()):
+    """'key:Ctrl+Shift+Escape', 'media:Mute', 'mouse:Back', 'keyboard:LightOnOff', 'macro:name' or 'none' -> (code, type) in the Fn tables."""
     if action == 'none': return 0, 0
     kind, _, name = action.partition(':')
     if kind == 'key':
@@ -88,7 +100,43 @@ def fn_entry(action, actions):
     elif kind == 'media' and name in actions['media']: return actions['media'][name], 3
     elif kind == 'mouse' and name in actions['mouse']: return actions['mouse'][name], 9
     elif kind == 'keyboard' and name in actions['keyboard']: return tuple(actions['keyboard'][name])
+    elif kind == 'macro':
+        if name in macros: return FIRST_MACRO + list(macros).index(name), 6
+        raise ValueError(f'there is no macro "{name}"')
     raise ValueError(f'"{action}" is not a known action (see src/firmware-patch/fn-actions.json)')
+
+def macro_steps(macro, actions):
+    """['key:Ctrl+KeyC', 'wait:100', 'down:KeyA', 'up:KeyA', 'media:Mute'] -> [(code, type, ms to wait afterwards)]"""
+    steps, held = [], []
+    def usage(name):
+        if name not in actions['key']: raise ValueError(f'unknown key "{name}"')
+        return actions['key'][name], 2 if actions['key'][name] >= 0xE0 else 1
+    def press(entry, wait=0): held.append(entry); steps.append([*entry, wait])
+    def release(entry, wait=0): held.remove(entry); steps.append([entry[0], entry[1] | 0x80, wait])
+    for text in macro:
+        kind, _, name = text.partition(':') if isinstance(text, str) else ('', '', '')
+        if kind == 'wait':
+            if not re.fullmatch('[0-9]{1,5}', name) or not 1 <= int(name) <= MAX_WAIT_MS: raise ValueError(f'"{text}": 1 to {MAX_WAIT_MS} ms are possible')
+            steps.append([0, 0, int(name)])
+        elif kind == 'down':
+            if usage(name) in held: raise ValueError(f'"{text}": the key is already held')
+            press(usage(name))
+        elif kind == 'up':
+            if usage(name) not in held: raise ValueError(f'"{text}": the key is not held')
+            release(usage(name))
+        elif kind == 'key':
+            fn_entry(text, {**actions, 'key': {k: min(v, 4) for k, v in actions['key'].items()}})          # F13 to F24 may be combined here
+            *modifiers, key = name.split('+')
+            entries = [(0xE0 + 'Ctrl Shift Alt Win'.split().index(m), 2) for m in modifiers] + [usage(key)]
+            if len(set(entries)) < len(entries) or set(entries) & set(held): raise ValueError(f'"{text}": a key is already held')
+            for e in entries: press(e)
+            steps[-1][2] = TAP_MS
+            for e in reversed(entries): release(e)
+        elif kind in ('media', 'mouse'):
+            entry = fn_entry(text, actions); press(entry, TAP_MS); release(entry)
+        else: raise ValueError(f'"{text}" is not a known step')
+    for entry in reversed(held[:]): release(entry)                                     # never leave a key pressed
+    return [tuple(s) for s in steps]
 
 def read_config(path):
     try: data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
@@ -110,13 +158,30 @@ def check_config(data):
     if type(cfg['knobHoldMs']) is not int or not 300 <= cfg['knobHoldMs'] <= 10000: raise ValueError('"knobHoldMs" must be a whole number from 300 to 10000')
     if cfg['fullBrightnessForWindows'] and not cfg['dynamicLighting']: raise ValueError('"fullBrightnessForWindows" needs "dynamicLighting"')
     if not isinstance(cfg['fnKeys'], dict): raise ValueError('"fnKeys" must be an object like {"KeyB": "keyboard:LightOnOff"}')
-    actions, keys = fn_actions(), key_numbers()
+    actions, keys, macros = fn_actions(), key_numbers(), cfg['macros']
+    if not isinstance(macros, dict): raise ValueError('"macros" must be an object like {"Copy": ["key:Ctrl+KeyC"]}')
+    for name, macro in macros.items():
+        if not 1 <= len(name) <= 40 or not name.isprintable(): raise ValueError(f'macro name "{name}": 1 to 40 characters are possible')
+        if not isinstance(macro, list) or not macro: raise ValueError(f'macro "{name}" must be a list with at least one step')
+        try: macro_steps(macro, actions)
+        except ValueError as e: raise ValueError(f'macro "{name}": {e}')
+    if len(macros) > MAX_MACROS: raise ValueError(f'not more than {MAX_MACROS} macros are possible')
+    total = sum(len(macro_steps(m, actions)) for m in macros.values())
+    if total > MAX_STEPS: raise ValueError(f'the macros are too long: {total} steps, {MAX_STEPS} are possible')
+    for name in (*KNOB_TURNS, 'knobPress'):
+        if cfg[name] is None: continue
+        if not isinstance(cfg[name], str): raise ValueError(f'"{name}" must be a text')
+        fn_entry(cfg[name], actions, macros)
     for key, action in cfg['fnKeys'].items():
         if key in actions['fixedKeys']: raise ValueError(f'Fn + {key} cannot be changed, the keyboard needs it itself')
         if key not in keys: raise ValueError(f'unknown key "{key}"')
         if not isinstance(action, str): raise ValueError(f'the action of "{key}" must be a text')
-        fn_entry(action, actions)
+        fn_entry(action, actions, macros)
     return cfg
+
+def own_actions(cfg):
+    """Does the build need the code for the knob and for macros?"""
+    return any(cfg[n] is not None for n in (*KNOB_TURNS, 'knobPress')) or any(a.startswith('macro:') for a in cfg['fnKeys'].values())
 
 def calls_for(cfg):
     """Only the places that the chosen patches really need are redirected."""
@@ -125,7 +190,8 @@ def calls_for(cfg):
     if cfg['brightnessFix'] or cfg['lightSwitchFix'] or cfg['fullBrightnessForWindows']: calls.update(LED_WAKE)
     if cfg['lightSwitchFix']: calls.update(STANDBY_WAKE)
     if cfg['lightSwitchFix'] or not cfg['knobDoublePress'] or cfg['knobHoldMs'] != ORIGINAL_HOLD_MS: calls.update(KNOB)
-    if light_key or not cfg['profileKeys']: calls.update(FUNCTION)
+    if light_key or not cfg['profileKeys'] or own_actions(cfg): calls.update(FUNCTION)
+    if own_actions(cfg): calls.update(ACTIONS)
     if cfg['dynamicLighting']: calls.update(LAMPARRAY)
     if cfg['fullBrightnessForWindows']: calls.update(FULL_POWER)
     return calls
@@ -183,6 +249,17 @@ def generate(build):
     (build / 'lamps.h').write_text('\n'.join(out) + '\n')
     return data
 
+def generate_actions(build, cfg):
+    actions, macros = fn_actions(), cfg['macros']
+    entry = lambda name: '{ %d, %d }' % (fn_entry(cfg[name], actions, macros) if cfg[name] is not None else (0, 0xFF))
+    steps, starts = [], [0]
+    for macro in macros.values(): steps += macro_steps(macro, actions); starts.append(len(steps))
+    out = [f'static const Action gd_turn_actions[4] = {{ {", ".join(entry(n) for n in KNOB_TURNS)} }};',
+           f'static const Action gd_press_action = {entry("knobPress")};',
+           f'static const u16 gd_macros[] = {{ {", ".join(map(str, starts))} }};       // first step of every macro, then the end',
+           'static const Step gd_steps[] = {', *(f'    {{ {c}, {t}, {w} }},' for c, t, w in steps or [(0, 0, 0)]), '};']
+    (build / 'actions.h').write_text('\n'.join(out) + '\n')
+
 def compile_hooks(build, cfg, calls):
     elf = build / 'hooks.elf'
     entries = [n for _, n in calls.values()]
@@ -191,7 +268,7 @@ def compile_hooks(build, cfg, calls):
     subprocess.run(['arm-none-eabi-gcc', '-mcpu=cortex-m3', '-mthumb', '-Os', '-std=c11', '-ffreestanding', '-nostdlib',
                     '-ffunction-sections', '-fdata-sections', '-fno-tree-loop-distribute-patterns', '-Wall', '-Wextra',
                     '-Werror', *(f'-D{m}={int(cfg[n])}' for m, n in switches.items()),
-                    f'-DFN_FUNCTION={int("gd_function" in entries)}', f'-I{build}', '-Wl,--gc-sections', '-Wl,--build-id=none',
+                    f'-DFN_FUNCTION={int("gd_function" in entries)}', f'-DACTIONS={int("gd_turn" in entries)}', f'-I{build}', '-Wl,--gc-sections', '-Wl,--build-id=none',
                     f'-Wl,-e,{entries[0]}', *dict.fromkeys(f'-Wl,-u,{n}' for n in entries), '-Wl,-T', str(SOURCE / 'link.ld'),
                     str(SOURCE / 'hooks.c'), '-o', str(elf)], check=True)
     raw = build / 'hooks.bin'
@@ -205,6 +282,7 @@ def build_variant(name, cfg, original):
     build = WORK / name
     build.mkdir(parents=True, exist_ok=True)
     descriptor = generate(build)
+    generate_actions(build, cfg)
     calls, version = calls_for(cfg), int(cfg['version'], 16)
     code, symbols = compile_hooks(build, cfg, calls) if calls else (b'', {})
     image, changes = bytearray(original), []
@@ -216,7 +294,7 @@ def build_variant(name, cfg, original):
         replace(image, HOLD_TIME, movw_r1(ORIGINAL_HOLD_MS), movw_r1(cfg['knobHoldMs']), changes, f'hold the knob {cfg["knobHoldMs"]} ms instead of 2700 ms')
     actions, keys = fn_actions(), key_numbers()
     for key, action in cfg['fnKeys'].items():
-        for table, value in zip((FN_CODE, FN_TYPE), fn_entry(action, actions)):
+        for table, value in zip((FN_CODE, FN_TYPE), fn_entry(action, actions, cfg['macros'])):
             o = table + keys[key] - BASE
             replace(image, BASE + o, original[o:o + 1], bytes([value]), changes, f'Fn + {key}: {action}')
     dev = original.find(bytes.fromhex('12010002000000402d34d1e30200'))
@@ -227,10 +305,11 @@ def build_variant(name, cfg, original):
         assert hid > 0 and original.count(bytes.fromhex('092110010001221800')) == 1
         replace(image, BASE + hid + 7, b'\x18\x00', struct.pack('<H', len(descriptor)), changes,
                 'length of the report descriptor of MI_02')
-        replace(image, 0x08013124 - 0, struct.pack('<I', RAM_CLEAR_OLD), struct.pack('<I', RAM_CLEAR_NEW), changes,
+    variables = [a for a in symbols.values() if 0x20000000 <= a]
+    if variables:
+        replace(image, 0x08013124, struct.pack('<I', RAM_CLEAR_OLD), struct.pack('<I', RAM_CLEAR_NEW), changes,
                 'extend the start-up RAM clearing to the new variables')
-        end = max(a for n, a in symbols.items() if 0x20000000 <= a)
-        assert 0x20003540 <= end < 0x2000021C + RAM_CLEAR_NEW <= 0x20009000
+        assert 0x20003540 <= min(variables) and max(variables) < 0x2000021C + RAM_CLEAR_NEW <= 0x20009000
     if code: image += bytes(CODE - BASE - len(image)) + code
     assert len(image) < MAX_SIZE
 

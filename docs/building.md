@@ -13,7 +13,7 @@ Everything you build goes to the folder `build/`, which Git ignores. Building do
 | [**Gmmk3Restore**](#2-gmmk3restore) | Small program without a window. Applies your stored brightness again after Windows starts | only with the original firmware |
 | [**Driver**](#3-dynamic-lighting-driver) | Makes the keyboard appear in *Windows Dynamic Lighting* | only for Dynamic Lighting without new firmware |
 | [**Firmware**](#4-firmware) | Fixes the bugs with brightness and light switch in the keyboard itself (0003), adds Dynamic Lighting (0004), or contains exactly the patches you choose | optional, at your own risk |
-| [**Gmmk3FirmwareBuilder**](#5-gmmk3firmwarebuilder) | Window for choosing patches, version number, knob settings and Fn combinations | only if you want your own selection |
+| [**Gmmk3FirmwareBuilder**](#5-gmmk3firmwarebuilder) | Window for choosing patches, version number, knob settings, Fn combinations and macros | only if you want your own selection |
 
 `src/Gmmk3.Hid` is a shared library. It is built automatically together with the programs.
 
@@ -116,7 +116,7 @@ script checks this checksum. With another compiler version the file can differ, 
 python3 helper-scripts/build/test_firmware.py
 ```
 
-You can also run single parts, even at the same time: `original`, `actions0`, `actions1`, `bugfix`, `lamparray`, `custom`, `effects0` to `effects6`, `compare0` to
+You can also run single parts, even at the same time: `original`, `actions0`, `actions1`, `knob`, `bugfix`, `lamparray`, `custom`, `effects0` to `effects6`, `compare0` to
 `compare6`, `stress1`, `stress2` and so on. The [script guide](../helper-scripts/README.md#test_firmwarepy) explains each part.
 
 **Do not share the finished firmware files.** Most of their content belongs to Glorious.

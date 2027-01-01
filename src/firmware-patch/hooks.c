@@ -6,7 +6,8 @@
 //   FIX_LIGHT_SWITCH    the keyboard remembers correctly that the light is on again
 //   KNOB_DOUBLE_PRESS   1 = a double press of the knob switches the profile (original), 0 = every press counts at once
 //   PROFILE_KEYS        1 = Fn + Alt + arrow keys switch profile and layer (original), 0 = they do nothing
-//   FN_FUNCTION         needed for PROFILE_KEYS = 0 and for the light switch as Fn combination
+//   FN_FUNCTION         needed for PROFILE_KEYS = 0 and for the light switch and macros as action
+//   ACTIONS             own functions for turning and pressing the knob, and macros
 //   LAMPARRAY           native HID LampArray (Windows Dynamic Lighting)
 //   FULL_POWER          Windows gets the whole brightness range, only with LAMPARRAY
 //
@@ -33,6 +34,10 @@ typedef uint32_t u32;
 #define KNOB_STATE      (*(volatile u8 *)0x20000000)      // 0 = idle, 2 = released, waits for a second press
 #define KNOB_TIMER      (*(volatile u16 *)0x20000002)     // ms, counted by the timer interrupt while KNOB_STATE is not 0
 
+#if ACTIONS
+#define BRIGHTNESS      (*(volatile u8 *)0x200000E4)      // 0..20
+#endif
+
 #if LAMPARRAY
 #define FRAME_SIZE      216                               // LED driver channels per chip
 static u8 g_painting;           // main loop only: the lamps show Windows colours
@@ -45,7 +50,9 @@ static u8 g_painting;           // main loop only: the lamps show Windows colour
 // that of level 20 while Windows controls the lamps. The keyboard's own level is kept and applied again afterwards.
 #define fw_fill_leds    FW(0x08007888, void, int, int, int, int, int)   // chips, register page, start, count, value
 #define fw_send_frame   FW(0x080099B8, void, void)        // sends the colours to the LED drivers
+#ifndef BRIGHTNESS
 #define BRIGHTNESS      (*(volatile u8 *)0x200000E4)      // 0..20
+#endif
 #define FULL_CURRENT    252                               // what fw_apply_brightness() writes at level 20
 static void full_power(void)
 {
@@ -70,7 +77,7 @@ void gd_apply_brightness(void)
 // light back on. Called instead of fw_led_wake() at exactly these places.
 // fw_apply_brightness() also stores the value in EFFECT_TABLE[EFFECT]; with the vendor direct mode (0x13) that is one
 // entry behind the end of the table, so use entry 0 for the call and put its byte back.
-#if FIX_BRIGHTNESS || FULL_POWER
+#if FIX_BRIGHTNESS || FULL_POWER || ACTIONS
 static void apply_own_brightness(void)
 {
     u8 effect = EFFECT;
@@ -130,8 +137,18 @@ void gd_knob(int row, int column)
 // the original has no Fn function for the light switch, and no way to switch off Fn + Alt + arrow keys.
 #if FN_FUNCTION
 #define LIGHT_ON_OFF    0x40                // new function code, see fn-actions.json
+#define FIRST_MACRO     0x80                // function codes from here on start a macro
+#if ACTIONS
+static void start_macro(int macro, int mayStop);
+#endif
 void gd_function(int code, int type, int released)
 {
+#if ACTIONS
+    if (code >= FIRST_MACRO) {
+        if (!released) start_macro(code - FIRST_MACRO, 1);
+        return;
+    }
+#endif
     if (code == LIGHT_ON_OFF) {
         if (!released) LIGHT_REQUEST = 1;
         return;
@@ -143,8 +160,198 @@ void gd_function(int code, int type, int released)
 }
 #endif
 
+#if ACTIONS
+// ---- 4. knob and macros ------------------------------------------------------------------------------------------------
+// The original sends its macros to Glorious CORE, which then types on the PC. These macros run in the keyboard itself.
+#define fw_reports      FW(0x08010A58, void, void)            // sends changed key, media and mouse reports to the PC
+#define fw_timer_ack    FW(0x0800EB08, void, void *, int)     // in the interrupt that comes every millisecond
+#define fw_turn         FW(0x08008130, int, void)             // turning the knob, returns 1 if there was something to do
+#define fw_key_event    FW(0x080107DC, void, int, int, int)   // matrix row, column, released
+#define fw_key          FW(0x0801149C, void, int, int, int)   // these four: code, type, released
+#define fw_media        FW(0x08010454, void, int, int, int)
+#define fw_switch       FW(0x0800AA60, void, int, int, int)   // profile and layer
+#define fw_mouse        FW(0x0800A810, void, int, int, int)
+#define fw_combination  FW(0x0801035C, void, int, int, int)   // key together with Ctrl, Shift, Alt, Win
+#define TURNED_LEFT       (*(volatile u8 *)0x20000097)
+#define TURNED_RIGHT      (*(volatile u8 *)0x20000096)
+#define FN_HELD           (*(volatile u8 *)0x200000A9)
+#define SPEED             (*(volatile u8 *)0x200000E6)        // 1..20, a delay: more is slower
+#define SPEED_CHANGED     (*(volatile u8 *)0x200000E7)        // 1 = the main loop stores the speed
+#define BRIGHTNESS_CHANGED (*(volatile u8 *)0x200000FF)       // 1 = the main loop applies and stores the brightness
+#define USB_STATE         (*(volatile u8 *)0x20002EEE)        // 2 = configured, 3 = suspended
+
+typedef struct { u8 code, type; } Action;                     // like an entry of the Fn tables
+typedef struct { u8 code, type; u16 wait; } Step;             // type 0 = only wait, + 0x80 = release; then wait in ms
+#define ORIGINAL 0xFF                                         // type: the original firmware handles it
+#include "actions.h"    // generated: gd_turn_actions[4] (left, right, Fn + left, Fn + right), gd_press_action, gd_steps[], gd_macros[]
+
+static volatile u32 g_ms;       // counted by the interrupt
+static u32 g_stepTime, g_saveTime;
+static u16 g_step, g_wait;
+static u8 g_macro;              // running macro + 1, 0 = none
+static u8 g_saveBrightness, g_saveSpeed;
+static u8 g_pressed;            // the own action of the knob press is held
+static Action g_turned;         // action of the last turn that still has to be released, type 0 = none
+
+void gd_tick(void *timer, int flag)
+{
+    fw_timer_ack(timer, flag);
+    g_ms++;
+}
+
+static int equal(u32 a, u32 b, int size)
+{
+    while (size--) if (((volatile u8 *)a)[size] != ((volatile u8 *)b)[size]) return 0;
+    return 1;
+}
+
+// A key that is pressed and released again before the PC has got the first report would be lost.
+static int reports_sent(void)
+{
+    return equal(0x2000021C, 0x200000C6, 8) && equal(0x2000028F, 0x20000C16, 0x4F) && equal(0x2000026D, 0x20000BFD, 15)
+        && equal(0x20000015, 0x200000CF, 7) && equal(0x20000020, 0x200000DA, 7);
+}
+
+static void send(int code, int type, int released)
+{
+    if (type == 3) fw_media(code, type, released);
+    else if (type == 8) fw_switch(code, type, released);
+    else if (type == 9) fw_mouse(code, type, released);
+    else if (type >= 0xE0) fw_combination(code, type & 0xEF, released);
+    else if (type) fw_key(code, type, released);
+}
+
+static void stop_macro(void)
+{
+    for (int i = gd_macros[g_macro - 1]; i < g_step; i++)     // release everything it has pressed so far
+        if (gd_steps[i].type && gd_steps[i].type < 0x80) send(gd_steps[i].code, gd_steps[i].type, 1);
+    g_macro = 0;
+}
+
+static void start_macro(int macro, int mayStop)
+{
+    if (g_macro) {
+        if (mayStop) stop_macro();
+        return;
+    }
+    g_step = gd_macros[macro];
+    g_wait = 0;
+    g_macro = (u8)(macro + 1);
+}
+
+static void run_macro(void)
+{
+    if (!g_macro) return;
+    if (USB_STATE != 2) {
+        stop_macro();
+        return;
+    }
+    if (!reports_sent()) {
+        g_stepTime = g_ms;                    // a wait starts when the PC has got the step before
+        return;
+    }
+    if (g_wait && g_ms - g_stepTime <= g_wait) return;
+    if (g_step == gd_macros[g_macro]) {
+        g_macro = 0;
+        return;
+    }
+    const Step *step = &gd_steps[g_step++];
+    send(step->code, step->type & 0x7F, step->type >> 7);
+    g_wait = step->wait;
+    g_stepTime = g_ms;
+}
+
+// Brightness and speed react at once, but are stored only when the knob has been still for a second: storing erases two
+// sectors of the flash chip, and the original would do that at every notch.
+static void change_brightness(int step)
+{
+    int level = BRIGHTNESS + step;
+    if (!LIGHT_ON || level < 0 || level > 20) return;
+    BRIGHTNESS = (u8)level;
+#if FULL_POWER
+    if (!g_painting)
+#endif
+        apply_own_brightness();
+    g_saveBrightness = 1;
+    g_saveTime = g_ms;
+}
+
+static void change_speed(int step)
+{
+    int speed = SPEED + step;
+    if (speed < 1 || speed > 20) return;
+    SPEED = (u8)speed;
+    g_saveSpeed = 1;
+    g_saveTime = g_ms;
+}
+
+static void save_later(void)
+{
+    if (!(g_saveBrightness | g_saveSpeed) || g_ms - g_saveTime < 1000 || USB_STATE == 3) return;
+    if (g_saveBrightness && LIGHT_ON) BRIGHTNESS_CHANGED = 1;
+    if (g_saveSpeed) SPEED_CHANGED = 1;
+    g_saveBrightness = g_saveSpeed = 0;
+}
+
+static void run_action(int code, int type, int released, int turned)
+{
+    if (type != 6) send(code, type, released);
+    else if (code >= 1 && code <= 4) {        // the original reacts to these only while a key is held for some time
+        if (released) return;
+        if (code <= 2) change_brightness(code == 1 ? 1 : -1);
+        else change_speed(code == 3 ? 1 : -1);
+    } else if (code >= FIRST_MACRO && turned) {
+        if (!released) start_macro(code - FIRST_MACRO, 0);    // turning on must not stop the macro again
+    } else gd_function(code, type, released);
+}
+
+// Replaces the handling of the knob rotation, once per millisecond. What has no own action goes to the original.
+int gd_turn(void)
+{
+    const Action *actions = gd_turn_actions + (FN_HELD ? 2 : 0);
+    int left = TURNED_LEFT && actions[0].type != ORIGINAL, right = TURNED_RIGHT && actions[1].type != ORIGINAL;
+    if (left) TURNED_LEFT = 0;
+    if (right) TURNED_RIGHT = 0;
+    int busy = fw_turn();
+    if (g_turned.type && reports_sent()) {
+        run_action(g_turned.code, g_turned.type, 1, 1);
+        g_turned.type = 0;
+    } else if ((left || right) && USB_STATE != 3) {
+        if (g_turned.type) {                  // the PC has not got the last one yet: try again in a millisecond
+            if (left) TURNED_LEFT = 1;
+            if (right) TURNED_RIGHT = 1;
+        } else {
+            g_turned = actions[left ? 0 : 1];
+            run_action(g_turned.code, g_turned.type, 0, 1);
+            if (left && right) TURNED_RIGHT = 1;
+            return 1;
+        }
+    }
+    return busy | left | right;
+}
+
+// Replaces the key event of a short press of the knob. Fn + knob is an entry in the Fn tables.
+void gd_press(int row, int column, int released)
+{
+    if (gd_press_action.type == ORIGINAL || (released ? !g_pressed : FN_HELD)) {
+        fw_key_event(row, column, released);
+        return;
+    }
+    g_pressed = !released;
+    run_action(gd_press_action.code, gd_press_action.type, released, 0);
+}
+
+// Replaces the sending of the reports in the main loop.
+void gd_reports(void)
+{
+    fw_reports();
+    run_macro();
+    save_later();
+}
+#endif
+
 #if LAMPARRAY
-// ---- 4. LampArray ---------------------------------------------------------------------------------------------------
+// ---- 5. LampArray ---------------------------------------------------------------------------------------------------
 #define fw_get_hid_descriptor FW(0x0800F588, const void *, int, int, u16 *)
 #define fw_get_report         FW(0x0800F634, int, void)
 #define fw_set_report         FW(0x0800F6A0, int, int)

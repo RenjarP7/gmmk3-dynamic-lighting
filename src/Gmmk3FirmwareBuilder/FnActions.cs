@@ -32,7 +32,7 @@ public static class FnActions
     {
         if (action == None) return true;
         if (!TryParse(action, out string kind, out var modifiers, out string name)) return false;
-        return Names(kind).Contains(name) && modifiers.All(m => Modifiers.Contains(m)) && modifiers.Distinct().Count() == modifiers.Count
+        return kind != "macro" && Names(kind).Contains(name) && modifiers.All(m => Modifiers.Contains(m)) && modifiers.Distinct().Count() == modifiers.Count
                && (modifiers.Count == 0 || CanCombine(name));
     }
 
@@ -40,7 +40,7 @@ public static class FnActions
     {
         string[] parts = action.Split(':', 2);
         kind = parts[0]; name = ""; modifiers = Array.Empty<string>();
-        if (parts.Length != 2 || !Kinds.Contains(kind)) return false;
+        if (parts.Length != 2 || !Kinds.Contains(kind) && kind != "macro") return false;
         string[] keys = kind == "key" ? parts[1].Split('+') : new[] { parts[1] };
         name = keys[^1]; modifiers = keys[..^1];
         return true;
@@ -50,6 +50,7 @@ public static class FnActions
     {
         if (action == None) return Texts.Pick("does nothing", "ohne Funktion");
         if (!TryParse(action, out string kind, out var modifiers, out string name)) return action;
+        if (kind == "macro") return Texts.Pick("Macro: ", "Makro: ") + name;
         return kind == "key" ? string.Join(" + ", modifiers.Select(KeyboardLayout.ModifierLabel).Append(KeyboardLayout.Label(name))) : Texts.Action(kind, name);
     }
 }

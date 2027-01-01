@@ -218,7 +218,7 @@ foreach ($item in @(@($bin, $fwInfo.BinSha256), @($exe, $FWUpdateSha256), @($ini
     $hashOk = $false
 }
 if ($Variant -eq 'custom') {
-    Write-Host "Selected        :" ($customBuild.config | ConvertTo-Json -Compress)
+    Write-Host "Selected        :" ($customBuild.config | ConvertTo-Json -Compress -Depth 5)
     Write-Warning 'Your own selection. Nobody has tried exactly this firmware on a keyboard - run test_firmware.py custom first.'
 }
 # values in info.ini that a safe update depends on (see docs/custom-firmware.md)

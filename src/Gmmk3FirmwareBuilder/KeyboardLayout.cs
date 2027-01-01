@@ -49,6 +49,28 @@ public static class KeyboardLayout
         return codes;
     }
 
+    /// <summary>Windows reports this scan code for the left Ctrl key that it adds to AltGr.</summary>
+    public const uint FakeControl = 0x21D;
+
+    private static readonly Dictionary<(uint Code, bool Extended), string> FromScan = BuildFromScan();
+
+    private static Dictionary<(uint, bool), string> BuildFromScan()
+    {
+        var keys = ScanCodes.ToDictionary(p => (p.Value, false), p => p.Key);
+        void Row(uint first, bool extended, params string[] names) { foreach (string n in names) { if (n != "") keys[(first, extended)] = n; first++; } }
+        Row(0x01, false, "Escape"); Row(0x0E, false, "Backspace", "Tab"); Row(0x1C, false, "Enter", "ControlLeft"); Row(0x2A, false, "ShiftLeft");
+        Row(0x36, false, "ShiftRight", "NumpadMultiply", "AltLeft", "Space", "CapsLock", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "Pause", "ScrollLock",
+            "Numpad7", "Numpad8", "Numpad9", "NumpadSubtract", "Numpad4", "Numpad5", "Numpad6", "NumpadAdd", "Numpad1", "Numpad2", "Numpad3", "Numpad0", "NumpadDecimal", "PrintScreen");
+        Row(0x57, false, "F11", "F12"); Row(0x64, false, "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23"); Row(0x76, false, "F24");
+        Row(0x1C, true, "NumpadEnter", "ControlRight"); Row(0x35, true, "NumpadDivide", "ShiftRight", "PrintScreen", "AltRight"); Row(0x45, true, "NumLock");
+        Row(0x47, true, "Home", "ArrowUp", "PageUp", "", "ArrowLeft", "", "ArrowRight", "", "End", "ArrowDown", "PageDown", "Insert", "Delete");
+        Row(0x5B, true, "MetaLeft", "MetaRight", "Menu");
+        return keys;
+    }
+
+    /// <summary>Key name for the scan code of a Windows key event, or null for keys that a macro cannot use.</summary>
+    public static string? FromScanCode(uint code, bool extended) => FromScan.GetValueOrDefault((code, extended));
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint MapVirtualKeyW(uint code, uint mapType);
 
     public static string Label(string name)

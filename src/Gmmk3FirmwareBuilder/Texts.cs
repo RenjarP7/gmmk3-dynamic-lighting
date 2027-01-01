@@ -74,6 +74,7 @@ public static class Texts
         "media" => Pick("Media and programs", "Medien und Programme"),
         "key" => Pick("Key or shortcut", "Taste oder Tastenkombination"),
         "mouse" => Pick("Mouse", "Maus"),
+        "macro" => Pick("Macro", "Makro"),
         _ => kind,
     };
 }

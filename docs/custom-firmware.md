@@ -92,11 +92,16 @@ Without the window: save this as `custom-firmware.json` in the main folder, chan
   "fullBrightnessForWindows": true,
   "knobHoldMs": 800,
   "knobDoublePress": false,
+  "knobLeft": "keyboard:BrightnessDown",
+  "knobRight": "keyboard:BrightnessUp",
   "profileKeys": true,
   "fnKeys": {
     "KeyB": "keyboard:LightOnOff",
     "KeyN": "key:F13",
-    "KeyM": "key:Ctrl+Shift+Escape"
+    "KeyM": "macro:Greeting"
+  },
+  "macros": {
+    "Greeting": ["key:Shift+KeyH", "key:KeyI", "wait:200", "key:Enter"]
   }
 }
 ```
@@ -110,17 +115,21 @@ Without the window: save this as `custom-firmware.json` in the main folder, chan
 | `fullBrightnessForWindows` | `true`, `false` | `false` | Windows gets the [whole brightness range](#brightness-and-dynamic-lighting). Only together with `dynamicLighting`. |
 | `knobHoldMs` | 300 to 10000 | 2700 | how long you hold the knob to switch the light off or on, in milliseconds |
 | `knobDoublePress` | `true`, `false` | `true` | `true`: a double press switches the profile. `false`: every press counts on its own and works at once. The original waits half a second after each press for a second one, so mute reacts faster with `false`. |
+| `knobLeft`, `knobRight` | an [action](#actions) | volume | what one notch to the left or right does |
+| `knobFnLeft`, `knobFnRight` | an action | volume | the same while Fn is held |
+| `knobPress` | an action | mute | what a short press does. Fn + press is the entry `Knob` in `fnKeys`. |
 | `profileKeys` | `true`, `false` | `true` | `false`: Fn + Alt + arrow keys no longer switch the profile and layer |
 | `fnKeys` | key and action | none | your own [Fn combinations](#fn-combinations) |
+| `macros` | name and steps | none | your own [macros](#macros) |
 
 If you leave something out, the keyboard behaves there like the original 0002. A spelling mistake stops the build with a message.
 
 To be able to do only "mute" and "light on / off" with the knob, set `knobDoublePress` to `false`. To rule out an accidental profile
 change completely, also set `profileKeys` to `false`.
 
-### Fn combinations
+### Actions
 
-Each entry in `fnKeys` says what Fn + one key does. Everything you do not list stays as in the original.
+An action can be put on a Fn combination and on every function of the knob.
 
 | Action | Values | Example |
 |---|---|---|
@@ -128,6 +137,7 @@ Each entry in `fnKeys` says what Fn + one key does. Everything you do not list s
 | `media:` media keys and programs | `PlayPause`, `Stop`, `PreviousTrack`, `NextTrack`, `Mute`, `VolumeUp`, `VolumeDown`, `MediaPlayer`, `Calculator`, `Explorer`, `Mail`, `BrowserHome`, `BrowserSearch`, `BrowserBack`, `BrowserForward`, `BrowserRefresh`, `BrowserStop`, `BrowserFavorites` | `media:PlayPause` |
 | `key:` a key, also with `Ctrl`, `Shift`, `Alt` and `Win` | every key of the keyboard and `F13` to `F24` | `key:Ctrl+Shift+Escape` |
 | `mouse:` mouse buttons and wheel | `Left`, `Right`, `Middle`, `Back`, `Forward`, `WheelUp`, `WheelDown` | `mouse:Back` |
+| `macro:` one of your [macros](#macros) | the name of the macro | `macro:Greeting` |
 | `none` | | no function |
 
 - **Names of the keys:** a letter key is called `KeyA`, a number key `Digit1`, then there are `F1`, `Space`, `ArrowUp`, `Numpad5`, `Knob` and so
@@ -139,7 +149,43 @@ Each entry in `fnKeys` says what Fn + one key does. Everything you do not list s
 - **Cannot be changed:** Fn, Ctrl, Shift, Alt and Esc. Fn + Esc starts the factory reset of the keyboard.
 - `LightOnOff` switches the light like holding the knob does. It stores nothing.
 
-What the original already does:
+### Knob
+
+- **Every notch is one action.** Quick turning does not lose any.
+- **Brightness and effect speed** react at once, but the keyboard stores them only when the knob has been still for a second. This
+  protects the flash chip. If the light is off, turning does not change the brightness.
+- **Effect, colour, zones, profile and layer** are stored at every notch, like with the Fn keys. Putting them on the knob works, but
+  constant turning wears out the flash chip faster. See [flash wear](protocol.md).
+- **While Windows controls the lights**, you only see a change of the brightness after Windows lets go of them, see
+  [Brightness and Dynamic Lighting](#brightness-and-dynamic-lighting).
+- Turning while the PC sleeps wakes it up like before, but does not do the action.
+
+### Macros
+
+A macro presses several keys one after the other. It runs **in the keyboard itself**, so it needs no program on the PC. The window
+program can [record](../src/Gmmk3FirmwareBuilder/README.md#macros) macros. In the file, a macro is a list of steps:
+
+| Step | Effect |
+|---|---|
+| `key:KeyA`, `key:Ctrl+KeyC` | taps a key or a combination. It is held for 20 ms. |
+| `down:KeyA` | presses a key and holds it |
+| `up:KeyA` | releases it again |
+| `wait:200` | waits, 1 to 60000 ms |
+| `media:Mute`, `mouse:Left` | every action for media and mouse |
+
+- **Pauses start when the PC has received the step before.** They are exact to a few milliseconds.
+- **Press the same combination again to stop** a running macro. All its keys are released. They are also released if the PC goes to sleep.
+- **Only one macro runs at a time.** While it runs, turning the knob does not start another one.
+- Keys that are still held at the end are released automatically.
+- Up to 64 macros with 3000 single events in total are possible. Tapping a key is two events.
+- Macros contain **keys, not letters**. What appears depends on the keyboard layout of the PC.
+- **Do not put passwords into macros.** They can be read in the file and in the firmware.
+
+Macros that you created in Glorious CORE are something different: CORE itself types them on the PC, so they need CORE.
+
+### Fn combinations
+
+Each entry in `fnKeys` says what Fn + one key does. Everything you do not list stays as in the original:
 
 | Fn + | Function |
 |---|---|
@@ -158,11 +204,12 @@ What the original already does:
 
 | You want | Better choice |
 |---|---|
-| Some Fn combinations, light switch, Dynamic Lighting, and keep the profiles and effects of Glorious CORE | the original firmware with these patches |
-| Several layers of your own, macros, different functions for tapping and holding a key, or changes without flashing again | QMK with VIA |
+| Some Fn combinations, simple macros, your own functions for the knob, Dynamic Lighting, and keep the profiles and effects of Glorious CORE | the original firmware with these patches |
+| Several layers of your own, other functions for the normal keys, different functions for tapping and holding a key, or changes without flashing again | QMK with VIA |
 
-These patches only fill in tables that the original already has. That is a small change and easy to check. Anything beyond that, such
-as additional layers or macros, would mean rebuilding foreign machine code piece by piece. QMK is open source and made for exactly this.
+These patches fill in tables that the original already has, and add a small piece of code for the knob and the macros. That is easy to
+check. Anything beyond that, such as additional layers, would mean rebuilding foreign machine code piece by piece. QMK is open source and
+made for exactly this.
 
 What to know about QMK before you switch (as of January 2027):
 

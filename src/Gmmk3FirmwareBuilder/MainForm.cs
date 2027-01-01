@@ -24,6 +24,7 @@ public sealed class MainForm : Form
     private TextBox _version = null!, _log = null!, _command = null!;
     private NumericUpDown _hold = null!;
     private ComboBox _double = null!;
+    private readonly Dictionary<string, Button> _knob = new();
     private Button _build = null!, _copy = null!;
     private ListView _list = null!;
     private Panel _keyboard = null!;
@@ -58,7 +59,7 @@ public sealed class MainForm : Form
         string log = _log?.Text ?? "";
         SuspendLayout();
         foreach (Control c in Controls.Cast<Control>().ToArray()) c.Dispose();
-        Controls.Clear(); _keys.Clear();
+        Controls.Clear(); _keys.Clear(); _knob.Clear();
 
         var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(Px(10)) };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -95,6 +96,12 @@ public sealed class MainForm : Form
         row.Controls.Add(MakeButton(Texts.Pick("Save as...", "Speichern unter..."), () => Save(ask: true)));
         row.Controls.Add(MakeButton(Texts.Pick("Patches like 0003", "Patches wie 0003"), () => Template(false)));
         row.Controls.Add(MakeButton(Texts.Pick("Patches like 0004", "Patches wie 0004"), () => Template(true)));
+        row.Controls.Add(MakeButton(Texts.Pick("Macros...", "Makros..."), EditMacros));
+        row.Controls.Add(new Label { Text = Texts.Pick("Version number", "Versionsnummer"), AutoSize = true, Margin = new Padding(Px(16), Px(9), Px(4), 0) });
+        _version = new TextBox { Width = Px(60), MaxLength = 4, CharacterCasing = CharacterCasing.Upper, Margin = new Padding(3, Px(6), Px(16), 0) };
+        _version.TextChanged += (_, _) => { if (!_loading) { _config.Version = _version.Text.Trim(); ShowState(); } };
+        _tips.SetToolTip(_version, Texts.Pick("4 digits, 0-9 and A-F. 0000 to 0002 belong to the original firmware.", "4 Stellen, 0-9 und A-F. 0000 bis 0002 gehören zur Originalfirmware."));
+        row.Controls.Add(_version);
         row.Controls.Add(MakeButton(Texts.Pick("Deutsch", "English"), () => { Texts.German = !Texts.German; BuildUi(); }));
         return row;
     }
@@ -111,7 +118,7 @@ public sealed class MainForm : Form
     private Control Settings()
     {
         var columns = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0) };
-        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43)); columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
+        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35)); columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
 
         var patches = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         _brightness = Check(patches, Texts.Pick("Fix the brightness", "Helligkeit korrigieren"),
@@ -131,30 +138,39 @@ public sealed class MainForm : Form
         _profileKeys = Check(patches, Texts.Pick("Fn + Alt + arrow keys switch profile and layer", "Fn + Alt + Pfeiltasten wechseln Profil und Ebene"),
             Texts.Pick("Untick it to switch these four combinations off.", "Ohne Haken sind diese vier Kombinationen ausgeschaltet."), v => _config.ProfileKeys = v);
 
-        var knob = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
-        void Row(string text, Control c) { knob.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(3, Px(6), Px(10), 3) }); knob.Controls.Add(c); }
-        _version = new TextBox { Width = Px(70), MaxLength = 4, CharacterCasing = CharacterCasing.Upper };
-        _version.TextChanged += (_, _) => { if (!_loading) { _config.Version = _version.Text.Trim(); ShowState(); } };
-        _tips.SetToolTip(_version, Texts.Pick("4 digits, 0-9 and A-F. 0000 to 0002 belong to the original firmware.", "4 Stellen, 0-9 und A-F. 0000 bis 0002 gehören zur Originalfirmware."));
+        var knob = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 4 };
+        void Cell(int column, int row, string text, Control c)
+        {
+            knob.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(column > 0 ? Px(14) : 3, Px(7), Px(6), 3) }, column, row);
+            knob.Controls.Add(c, column + 1, row);
+        }
+        void Knob(int column, int row, string setting, string text)
+        {
+            var b = new Button { Width = Px(185), Height = Px(27), AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, FlatStyle = FlatStyle.Flat, Margin = new Padding(3, 2, 3, 2) };
+            b.FlatAppearance.BorderColor = Color.Silver;
+            b.Click += (_, _) => EditKnob(setting, text);
+            _knob[setting] = b;
+            Cell(column, row, text, b);
+        }
+        Knob(0, 0, "left", Texts.Pick("Turn left", "Nach links drehen"));
+        Knob(0, 1, "right", Texts.Pick("Turn right", "Nach rechts drehen"));
+        Knob(0, 2, "press", Texts.Pick("Press shortly", "Kurz drücken"));
+        Knob(2, 0, "fnLeft", Texts.Pick("Fn + turn left", "Fn + links"));
+        Knob(2, 1, "fnRight", Texts.Pick("Fn + turn right", "Fn + rechts"));
         _hold = new NumericUpDown
         {
-            DecimalPlaces = 1, Increment = 0.1M, Minimum = FirmwareConfig.MinHoldMs / 1000M, Maximum = FirmwareConfig.MaxHoldMs / 1000M, Width = Px(70),
+            DecimalPlaces = 1, Increment = 0.1M, Minimum = FirmwareConfig.MinHoldMs / 1000M, Maximum = FirmwareConfig.MaxHoldMs / 1000M, Width = Px(70), Margin = new Padding(3, Px(4), 3, 3),
         };
         _hold.ValueChanged += (_, _) => { if (!_loading) { _config.KnobHoldMs = (int)Math.Round(_hold.Value * 1000); ShowState(); } };
-        _double = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(290) };
+        _tips.SetToolTip(_hold, Texts.Pick("Hold the knob this long to switch the light off or on.", "So lange hältst du den Regler, um das Licht aus- oder einzuschalten."));
+        Cell(2, 2, Texts.Pick("Hold: light (sec.)", "Halten: Licht (Sek.)"), _hold);
+        _double = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(310), Margin = new Padding(3, Px(4), 3, 3) };
         _double.Items.Add(Texts.Pick("switches the profile (original)", "wechselt das Profil (Original)"));
         _double.Items.Add(Texts.Pick("is two single presses, without delay", "zählt als zwei einzelne, ohne Verzögerung"));
         _double.SelectedIndexChanged += (_, _) => { if (!_loading) { _config.KnobDoublePress = _double.SelectedIndex == 0; ShowState(); } };
-        Row(Texts.Pick("Version number", "Versionsnummer"), _version);
-        Row(Texts.Pick("Hold the knob for light on / off (seconds)", "Regler halten für Licht an / aus (Sekunden)"), _hold);
-        Row(Texts.Pick("Double press of the knob", "Regler doppelt drücken"), _double);
-        knob.Controls.Add(new Label
-        {
-            AutoSize = true, MaximumSize = new Size(Px(440), 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, Px(8), 3, 3),
-            Text = Texts.Pick("A short press keeps its function (mute). The original waits half a second for a second press first.",
-                "Kurz drücken behält seine Funktion (Ton aus). Das Original wartet dabei erst eine halbe Sekunde auf ein zweites Drücken."),
-        });
-        knob.SetColumnSpan(knob.Controls[^1], 2);
+        _tips.SetToolTip(_double, Texts.Pick("The original waits half a second after every press for a second one.", "Das Original wartet nach jedem Drücken eine halbe Sekunde auf ein zweites."));
+        Cell(0, 3, Texts.Pick("Double press", "Doppelt drücken"), _double);
+        knob.SetColumnSpan(_double, 3);
 
         GroupBox Group(string title, Control content)
         {
@@ -162,7 +178,7 @@ public sealed class MainForm : Form
             g.Controls.Add(content); return g;
         }
         columns.Controls.Add(Group("Patches", patches));
-        columns.Controls.Add(Group(Texts.Pick("Knob and version", "Drehregler und Version"), knob));
+        columns.Controls.Add(Group(Texts.Pick("Knob", "Drehregler"), knob));
         return columns;
     }
 
@@ -248,8 +264,32 @@ public sealed class MainForm : Form
             _tips.SetToolTip(button, $"Fn + {KeyboardLayout.Label(key)}: {text}");
             button.AccessibleName = $"Fn + {KeyboardLayout.Label(key)}: {text}";
         }
+        foreach (var (setting, button) in _knob)
+        {
+            string? own = KnobAction(setting);
+            button.Text = own != null ? FnActions.Describe(own) : FnActions.Describe(KnobOriginal(setting)) + " (Original)";
+            button.BackColor = own != null ? Own : Builtin; button.ForeColor = own != null ? Color.White : Color.Black;
+            _tips.SetToolTip(button, button.Text);
+        }
         _loading = false;
         ShowState();
+    }
+
+    private string? KnobAction(string setting) => setting switch
+    {
+        "left" => _config.KnobLeft, "right" => _config.KnobRight, "fnLeft" => _config.KnobFnLeft, "fnRight" => _config.KnobFnRight, _ => _config.KnobPress,
+    };
+
+    private void SetKnobAction(string setting, string? action)
+    {
+        switch (setting)
+        {
+            case "left": _config.KnobLeft = action; break;
+            case "right": _config.KnobRight = action; break;
+            case "fnLeft": _config.KnobFnLeft = action; break;
+            case "fnRight": _config.KnobFnRight = action; break;
+            default: _config.KnobPress = action; break;
+        }
     }
 
     private bool Dirty => _config.ToJson() != _saved;
@@ -268,18 +308,37 @@ public sealed class MainForm : Form
 
     private void Edit(string key)
     {
-        using var dialog = new ActionDialog(key, _config.FnKeys.GetValueOrDefault(key));
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        if (dialog.Action == null) _config.FnKeys.Remove(key);
-        else _config.FnKeys[key] = dialog.Action;
+        using var dialog = new ActionDialog($"Fn + {KeyboardLayout.Label(key)}", FnActions.Original(key), _config.FnKeys.GetValueOrDefault(key), _config);
+        bool ok = dialog.ShowDialog(this) == DialogResult.OK;
+        _config = dialog.Config;                // macros may have been edited
+        if (ok && dialog.Action == null) _config.FnKeys.Remove(key);
+        else if (ok) _config.FnKeys[key] = dialog.Action!;
         ShowConfig();
     }
 
-    /// <summary>Takes over the patches of 0003 or 0004. Version number and Fn combinations stay.</summary>
+    private static string KnobOriginal(string setting) => setting switch { "left" or "fnLeft" => "media:VolumeDown", "right" or "fnRight" => "media:VolumeUp", _ => "media:Mute" };
+
+    private void EditKnob(string setting, string title)
+    {
+        using var dialog = new ActionDialog(title, KnobOriginal(setting), KnobAction(setting), _config);
+        bool ok = dialog.ShowDialog(this) == DialogResult.OK;
+        _config = dialog.Config;
+        if (ok) SetKnobAction(setting, dialog.Action);
+        ShowConfig();
+    }
+
+    private void EditMacros()
+    {
+        using var dialog = new MacroDialog(_config);
+        if (dialog.ShowDialog(this) == DialogResult.OK) _config = dialog.Config;
+        ShowConfig();
+    }
+
+    /// <summary>Takes over the patches and the knob of 0003 or 0004. Version number, Fn combinations and macros stay.</summary>
     private void Template(bool dynamicLighting)
     {
         var template = FirmwareConfig.Like(dynamicLighting);
-        template.Version = _config.Version; template.FnKeys = _config.FnKeys;
+        template.Version = _config.Version; template.FnKeys = _config.FnKeys; template.Macros = _config.Macros;
         _config = template;
         ShowConfig();
     }
@@ -289,7 +348,7 @@ public sealed class MainForm : Form
 
     private bool MayDiscard()
     {
-        if (!Dirty || _path == null && _config.FnKeys.Count == 0) return true;
+        if (!Dirty || _path == null && _config.FnKeys.Count == 0 && _config.Macros.Count == 0) return true;
         return MessageBox.Show(this, Texts.Pick("Save your changes?", "Änderungen speichern?"), Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question) switch
         {
             DialogResult.Yes => Save(ask: false),

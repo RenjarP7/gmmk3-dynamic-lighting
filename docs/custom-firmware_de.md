@@ -97,11 +97,16 @@ Ohne das Fenster: Speichere das als `custom-firmware.json` im Hauptordner, ände
   "fullBrightnessForWindows": true,
   "knobHoldMs": 800,
   "knobDoublePress": false,
+  "knobLeft": "keyboard:BrightnessDown",
+  "knobRight": "keyboard:BrightnessUp",
   "profileKeys": true,
   "fnKeys": {
     "KeyB": "keyboard:LightOnOff",
     "KeyN": "key:F13",
-    "KeyM": "key:Ctrl+Shift+Escape"
+    "KeyM": "macro:Gruß"
+  },
+  "macros": {
+    "Gruß": ["key:Shift+KeyH", "key:KeyI", "wait:200", "key:Enter"]
   }
 }
 ```
@@ -115,17 +120,21 @@ Ohne das Fenster: Speichere das als `custom-firmware.json` im Hauptordner, ände
 | `fullBrightnessForWindows` | `true`, `false` | `false` | Windows bekommt den [ganzen Helligkeitsbereich](#helligkeit-und-dynamic-lighting). Nur zusammen mit `dynamicLighting`. |
 | `knobHoldMs` | 300 bis 10000 | 2700 | wie lange du den Drehregler hältst, um das Licht aus- oder einzuschalten, in Millisekunden |
 | `knobDoublePress` | `true`, `false` | `true` | `true`: Doppeltes Drücken wechselt das Profil. `false`: Jeder Druck zählt einzeln und wirkt sofort. Das Original wartet nach jedem Druck eine halbe Sekunde auf einen zweiten, mit `false` reagiert „Ton aus“ also schneller. |
+| `knobLeft`, `knobRight` | eine [Aktion](#aktionen) | Lautstärke | was eine Raste nach links oder rechts macht |
+| `knobFnLeft`, `knobFnRight` | eine Aktion | Lautstärke | dasselbe bei gedrückter Fn-Taste |
+| `knobPress` | eine Aktion | Ton aus | was kurzes Drücken macht. Fn + Drücken ist der Eintrag `Knob` in `fnKeys`. |
 | `profileKeys` | `true`, `false` | `true` | `false`: Fn + Alt + Pfeiltasten wechseln Profil und Ebene nicht mehr |
 | `fnKeys` | Taste und Aktion | keine | deine eigenen [Fn-Kombinationen](#fn-kombinationen) |
+| `macros` | Name und Schritte | keine | deine eigenen [Makros](#makros) |
 
 Was du weglässt, verhält sich wie im Original 0002. Bei einem Tippfehler bricht der Build mit einer Meldung ab.
 
 Soll der Drehregler nur „Ton aus“ und „Licht an / aus“ können, setze `knobDoublePress` auf `false`. Um einen versehentlichen
 Profilwechsel ganz auszuschließen, setze auch `profileKeys` auf `false`.
 
-### Fn-Kombinationen
+### Aktionen
 
-Jeder Eintrag in `fnKeys` sagt, was Fn + eine Taste macht. Alles, was du nicht aufführst, bleibt wie im Original.
+Eine Aktion kannst du auf eine Fn-Kombination und auf jede Funktion des Drehreglers legen.
 
 | Aktion | Werte | Beispiel |
 |---|---|---|
@@ -133,6 +142,7 @@ Jeder Eintrag in `fnKeys` sagt, was Fn + eine Taste macht. Alles, was du nicht a
 | `media:` Medientasten und Programme | `PlayPause`, `Stop`, `PreviousTrack`, `NextTrack`, `Mute`, `VolumeUp`, `VolumeDown`, `MediaPlayer`, `Calculator`, `Explorer`, `Mail`, `BrowserHome`, `BrowserSearch`, `BrowserBack`, `BrowserForward`, `BrowserRefresh`, `BrowserStop`, `BrowserFavorites` | `media:PlayPause` |
 | `key:` eine Taste, auch mit `Ctrl`, `Shift`, `Alt` und `Win` | jede Taste der Tastatur und `F13` bis `F24` | `key:Ctrl+Shift+Escape` |
 | `mouse:` Maustasten und Mausrad | `Left`, `Right`, `Middle`, `Back`, `Forward`, `WheelUp`, `WheelDown` | `mouse:Back` |
+| `macro:` eines deiner [Makros](#makros) | der Name des Makros | `macro:Gruß` |
 | `none` | | keine Funktion |
 
 - **Namen der Tasten:** Eine Buchstabentaste heißt `KeyA`, eine Zifferntaste `Digit1`, dazu kommen `F1`, `Space`, `ArrowUp`, `Numpad5`, `Knob` und
@@ -144,7 +154,44 @@ Jeder Eintrag in `fnKeys` sagt, was Fn + eine Taste macht. Alles, was du nicht a
 - **Nicht änderbar:** Fn, Strg, Umschalt, Alt und Esc. Fn + Esc leitet den Werksreset der Tastatur ein.
 - `LightOnOff` schaltet das Licht genauso wie das Halten des Drehreglers. Dabei wird nichts gespeichert.
 
-Was das Original schon kann:
+### Drehregler
+
+- **Jede Raste ist eine Aktion.** Auch bei schnellem Drehen geht keine verloren.
+- **Helligkeit und Effekt-Tempo** reagieren sofort. Gespeichert werden sie aber erst, wenn der Regler eine Sekunde stillsteht. Das schont
+  den Flash-Chip. Ist das Licht aus, ändert Drehen die Helligkeit nicht.
+- **Effekt, Farbe, Zonen, Profil und Ebene** werden bei jeder Raste gespeichert, wie bei den Fn-Tasten. Auf dem Drehregler geht das auch,
+  ständiges Drehen nutzt den Flash-Chip aber schneller ab. Siehe [Flash-Abnutzung](protocol_de.md).
+- **Solange Windows die Beleuchtung steuert**, siehst du eine geänderte Helligkeit erst, wenn Windows sie wieder freigibt, siehe
+  [Helligkeit und Dynamic Lighting](#helligkeit-und-dynamic-lighting).
+- Drehen weckt den PC wie bisher aus dem Schlaf, führt die Aktion dabei aber nicht aus.
+
+### Makros
+
+Ein Makro drückt mehrere Tasten nacheinander. Es läuft **in der Tastatur selbst** und braucht kein Programm am PC. Das Fenster-Programm
+kann Makros [aufnehmen](../src/Gmmk3FirmwareBuilder/Readme_de.md#makros). In der Datei ist ein Makro eine Liste von Schritten:
+
+| Schritt | Wirkung |
+|---|---|
+| `key:KeyA`, `key:Ctrl+KeyC` | tippt eine Taste oder Kombination. Sie wird 20 ms gehalten. |
+| `down:KeyA` | drückt eine Taste und hält sie |
+| `up:KeyA` | lässt sie wieder los |
+| `wait:200` | wartet, 1 bis 60000 ms |
+| `media:Mute`, `mouse:Left` | jede Aktion für Medien und Maus |
+
+- **Eine Pause beginnt, wenn der PC den Schritt davor bekommen hat.** Sie ist auf wenige Millisekunden genau.
+- **Drücke dieselbe Kombination noch einmal, um** ein laufendes Makro **zu stoppen.** Alle seine Tasten werden losgelassen. Das passiert auch,
+  wenn der PC schlafen geht.
+- **Es läuft immer nur ein Makro.** Solange es läuft, startet Drehen am Regler kein weiteres.
+- Tasten, die am Ende noch gedrückt sind, werden automatisch losgelassen.
+- Möglich sind bis zu 64 Makros mit zusammen 3000 einzelnen Ereignissen. Eine Taste tippen sind zwei Ereignisse.
+- Makros enthalten **Tasten, keine Buchstaben**. Was erscheint, hängt vom Tastaturlayout des PCs ab.
+- **Schreibe keine Passwörter in Makros.** Sie stehen lesbar in der Datei und in der Firmware.
+
+Makros, die du in Glorious CORE angelegt hast, sind etwas anderes: Die tippt CORE selbst am PC, sie brauchen also CORE.
+
+### Fn-Kombinationen
+
+Jeder Eintrag in `fnKeys` sagt, was Fn + eine Taste macht. Alles, was du nicht aufführst, bleibt wie im Original:
 
 | Fn + | Funktion |
 |---|---|
@@ -163,11 +210,12 @@ Was das Original schon kann:
 
 | Du möchtest | Bessere Wahl |
 |---|---|
-| einige Fn-Kombinationen, Lichtschalter, Dynamic Lighting, und die Profile und Effekte von Glorious CORE behalten | die Originalfirmware mit diesen Patches |
-| mehrere eigene Ebenen, Makros, verschiedene Funktionen für Tippen und Halten einer Taste, oder Änderungen ohne neues Flashen | QMK mit VIA |
+| einige Fn-Kombinationen, einfache Makros, eigene Funktionen für den Drehregler, Dynamic Lighting, und die Profile und Effekte von Glorious CORE behalten | die Originalfirmware mit diesen Patches |
+| mehrere eigene Ebenen, andere Funktionen für die normalen Tasten, verschiedene Funktionen für Tippen und Halten einer Taste, oder Änderungen ohne neues Flashen | QMK mit VIA |
 
-Diese Patches füllen nur Tabellen, die das Original schon hat. Das ist ein kleiner Eingriff, der sich gut prüfen lässt. Alles darüber
-hinaus, etwa zusätzliche Ebenen oder Makros, hieße, fremden Maschinencode Stück für Stück umzubauen. QMK ist quelloffen und genau dafür gemacht.
+Diese Patches füllen Tabellen, die das Original schon hat, und ergänzen ein kleines Stück Code für Drehregler und Makros. Das lässt sich gut
+prüfen. Alles darüber hinaus, etwa zusätzliche Ebenen, hieße, fremden Maschinencode Stück für Stück umzubauen. QMK ist quelloffen und
+genau dafür gemacht.
 
 Das solltest du vor einem Wechsel zu QMK wissen (Stand Januar 2027):
 

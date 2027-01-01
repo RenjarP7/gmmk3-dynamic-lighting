@@ -14,7 +14,7 @@ installiert und nichts geflasht.
 | [**Gmmk3Restore**](#2-gmmk3restore) | Kleines Programm ohne Fenster. Stellt nach dem Windows-Start deine gespeicherte Helligkeit wieder her | nur mit der Original-Firmware |
 | [**Treiber**](#3-treiber-für-dynamic-lighting) | Lässt die Tastatur in *Windows Dynamic Lighting* erscheinen | nur für Dynamic Lighting ohne neue Firmware |
 | [**Firmware**](#4-firmware) | Behebt die Fehler bei Helligkeit und Lichtschalter in der Tastatur selbst (0003), ergänzt Dynamic Lighting (0004) oder enthält genau die Patches, die du auswählst | freiwillig, auf eigene Gefahr |
-| [**Gmmk3FirmwareBuilder**](#5-gmmk3firmwarebuilder) | Fenster zum Auswählen von Patches, Versionsnummer, Drehregler-Einstellungen und Fn-Kombinationen | nur für deine eigene Auswahl |
+| [**Gmmk3FirmwareBuilder**](#5-gmmk3firmwarebuilder) | Fenster zum Auswählen von Patches, Versionsnummer, Drehregler-Einstellungen, Fn-Kombinationen und Makros | nur für deine eigene Auswahl |
 
 `src/Gmmk3.Hid` ist eine gemeinsame Bibliothek. Sie wird mit den Programmen automatisch gebaut.
 
@@ -120,7 +120,7 @@ Update-Skript prüft diese Prüfsumme. Mit einer anderen Compiler-Version kann d
 python3 helper-scripts/build/test_firmware.py
 ```
 
-Du kannst auch einzelne Teile starten, sogar gleichzeitig: `original`, `actions0`, `actions1`, `bugfix`, `lamparray`, `custom`, `effects0` bis `effects6`,
+Du kannst auch einzelne Teile starten, sogar gleichzeitig: `original`, `actions0`, `actions1`, `knob`, `bugfix`, `lamparray`, `custom`, `effects0` bis `effects6`,
 `compare0` bis `compare6`, `stress1`, `stress2` und so weiter. Die [Skript-Anleitung](../helper-scripts/Readme_de.md#test_firmwarepy)
 erklärt jeden Teil.
 

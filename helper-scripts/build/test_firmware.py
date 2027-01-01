@@ -4,14 +4,14 @@
 #
 #  Does:     runs the original and the patched firmware in an emulator and compares them
 #  Changes:  nothing (no keyboard needed)
-#  Run:      python3 helper-scripts/build/test_firmware.py [original|actions0..1|bugfix|lamparray|custom|effects0..6|compare0..6|stress1..n]
+#  Run:      python3 helper-scripts/build/test_firmware.py [original|actions0..1|knob|bugfix|lamparray|custom|effects0..6|compare0..6|stress1..n]
 # ====================================================================================================
 """Runs the ORIGINAL v0002 and the patched images in an ARM emulator (python3-unicorn) and compares their behaviour.
 
 The real firmware code runs: start-up, main loop, USB control transfers, renderer. Only hardware access is simulated:
 LED driver SPI, external SPI flash, key matrix, clocks and delays. No keyboard is needed or touched.
 """
-import concurrent.futures, contextlib, io, json, multiprocessing, os, random, struct, sys
+import concurrent.futures, contextlib, io, json, multiprocessing, os, random, struct, sys, tempfile
 from pathlib import Path
 from capstone import *
 from capstone.arm import *
@@ -26,6 +26,7 @@ EFFECT, BRIGHT, STANDBY_MS, RESUME = 0x200000EC, 0x200000E4, 0x2000008C, 0x20000
 USB, TIMERS = 0x20002EDC, 0x2000006C      # TIMERS: 9 counters of 32 bits, the last one is STANDBY_MS
 STACK_TOP, STACK_LOW = 0x20003538, 0x20003138
 KNOB, LIGHT, LIGHT_REQUEST = 0x20000000, 0x200000F4, 0x200000A7     # state and timer of the knob, light switch
+BRIGHT_CHANGED, SPEED_CHANGED, TURNED_RIGHT = 0x200000FF, 0x200000E7, 0x20000096
 SPEED, PROFILE, LAYER, WIN_LOCK, ZONES = 0x200000E6, 0x20000035, 0x20000036, 0x200000AF, 0x20000200
 RETURN = 0x0803FF00                       # unused flash, marks the end of a called function
 FRAME1, FRAME2 = 0x20000CB5, 0x20000D8D
@@ -33,7 +34,7 @@ FRAME1, FRAME2 = 0x20000CB5, 0x20000D8D
 class Keyboard:
     factory = None      # SPI flash content after the firmware's own factory initialisation
 
-    def __init__(self, image, profile_effect=7, brightness=8, blank=False, knob=False):
+    def __init__(self, image, profile_effect=7, brightness=8, blank=False, knob=False, real_time=False):
         if Keyboard.factory is None and not blank:
             Keyboard.factory = b''                                                   # first start with an empty SPI flash
             Keyboard.factory = bytes(Keyboard(B.ORIGINAL.read_bytes(), blank=True).boot().flash)
@@ -73,10 +74,12 @@ class Keyboard:
             0x0800E688: lambda: self.erased.append('CHIP'),
             0x0800E14C: lambda: uc.reg_write(UC_ARM_REG_R0, self.key),     # key matrix: 1 = activity
         }
-        self.reports = []
+        # real_time: the firmware's own timer interrupt runs every millisecond, otherwise only its counters are increased
+        self.reports, self.report_times, self.now, self.real_time, self.fetch_every = [], [], 0, real_time, 1
+        if real_time: stubs[0x0800EB9C] = lambda: uc.reg_write(UC_ARM_REG_R0, 1)             # timer: yes, a millisecond is over
         if knob:                                                       # real key scan, only the pins are simulated
             del stubs[0x0800E14C]; stubs[0x08008B54] = lambda: None
-            stubs[0x0800F128] = lambda: self.reports.append(bytes(uc.mem_read(r(1), r(2))).hex())   # key, media and mouse reports to the PC
+            stubs[0x0800F128] = lambda: (self.reports.append(bytes(uc.mem_read(r(1), r(2))).hex()), self.report_times.append(self.now))   # key, media and mouse reports to the PC
         # clocks, delays, pins, USB PHY, HID input reports
         for a in (0x0800E8CC, 0x080104F4, 0x08011444, 0x0800E908, 0x0800A8E0, 0x0800EC98, 0x0800F17C, 0x0800EC28,
                   0x0800A3AC, 0x0800FE90, 0x08010A58, 0x0801050C, 0x0800AB48, 0x08008AF0, 0x08008004, 0x0800EA94, 0x0800A4A4):
@@ -97,7 +100,9 @@ class Keyboard:
             self.loops -= 1
             if self.loops < 0: uc.emu_stop(); return
             uc.mem_write(TIMERS, struct.pack('<9I', *(t + 1 & 0xFFFFFFFF for t in struct.unpack('<9I', uc.mem_read(TIMERS, 36)))))      # 1 loop = 1 ms
-            if knob: uc.mem_write(0x20000040, bytes(0x28))                                 # the PC has fetched all reports
+            self.now += 1
+            if knob and self.now % self.fetch_every == 0: uc.mem_write(0x20000040, bytes(0x28))  # the PC has fetched all reports
+            if self.real_time: return
             if self.r8(KNOB): uc.mem_write(KNOB + 2, struct.pack('<H', (struct.unpack('<H', uc.mem_read(KNOB + 2, 2))[0] + 1) & 0xFFFF))
         uc.hook_add(UC_HOOK_CODE, on_loop, None, 0x08010DF8, 0x08010DF8)
         def on_return(uc, address, size, _): self.returned = True; uc.emu_stop()
@@ -124,7 +129,7 @@ class Keyboard:
             stack = STACK_LOW <= target < STACK_TOP; own = 0x20003540 <= target < 0x20003D38
             frame = FRAME1 <= target < FRAME2 + 216; usb = target in (USB + 8, USB + 12)
             table = target in range(0x20001025, 0x20001025 + 0x13 * 0x11, 0x11)           # brightness entries of the effect table
-            if not (stack or own or frame or usb or table or target in (EFFECT, LIGHT, LIGHT_REQUEST, KNOB + 2)): self.foreign.append((hex(address), i.mnemonic, hex(target)))
+            if not (stack or own or frame or usb or table or target in (EFFECT, LIGHT, LIGHT_REQUEST, KNOB + 2, BRIGHT, BRIGHT_CHANGED, SPEED, SPEED_CHANGED, TURNED_RIGHT, TURNED_RIGHT + 1)): self.foreign.append((hex(address), i.mnemonic, hex(target)))
         uc.hook_add(UC_HOOK_CODE, on_new_code, None, B.CODE, max(B.CODE, B.BASE + len(image) - 1))
 
     def usb_registers(self):
@@ -159,6 +164,10 @@ class Keyboard:
 
     def run(self, ms):
         if ms <= 0: return
+        if self.real_time and ms > 1:
+            for _ in range(ms): self.run(1)
+            return
+        if self.real_time: self.call(0x0800E9E0)                                 # the real interrupt
         self.loops = ms
         self.uc.emu_start(0x08010DF8 | 1, 0xFFFFFFFF, count=60_000_000)
         assert self.loops < 0, 'main loop did not come back'
@@ -185,6 +194,10 @@ class Keyboard:
             if not self.r8(0x200006B7 + MATRIX[key]): break
         else: raise AssertionError('key scan does not run')
         self.run(ms)
+
+    def turn_knob(self, right, ms=6):
+        """One notch: the two pins of the knob change one after the other."""
+        for pins in (1 if right else 2, 3): self.w32(0x40000010, pins << 8); self.run(ms // 2)
 
     def hold_knob(self, limit=4000):
         """Holds the knob until the light switch reacts. Returns the time in ms, or None."""
@@ -300,7 +313,8 @@ def test_knob(name, image, cfg):
         k.hold_knob(want + 500); after = k.brightness() == dark
         check(f'switched off, then {title}: one hold switches off again' + note, off and on and state == int(fixed) and after == fixed, f'light on: {on}, remembered: {state}, dark after one hold: {after}')
     k = Keyboard(image, knob=True).boot(); k.press_knob(True); k.run(want - 100); k.press_knob(False); k.run(900)
-    check('shorter hold changes nothing', k.r8(LIGHT) == 1 and k.brightness() == [level(8)])
+    pressed = {'keyboard:BrightnessUp': 9, 'keyboard:BrightnessDown': 7}.get(cfg['knobPress'], 8)        # a shorter hold is a short press
+    check('shorter hold does not switch the light', k.r8(LIGHT) == 1 and k.brightness() == [level(pressed)], k.brightness())
     check('no flash access', flash == (k.erased, k.written) and not k.sleep_access and not k.foreign, k.foreign[:3] or '')
 
 def test_knob_press(name, image, cfg):
@@ -313,8 +327,12 @@ def test_knob_press(name, image, cfg):
             for i, ms in enumerate(gaps): k.press_knob(i % 2 == 0); k.run(ms)
             seen.append((k.r8(0x2000009D), k.r8(0x2000009F))); k.w8(0x2000009D, 0); k.w8(0x2000009F, 0)
         return seen
-    mute = ['03e2000000000000', '0300000000000000']
-    if double:
+    own = cfg['knobPress']; mute = sum(expected_reports(own or 'media:Mute'), [])
+    if own and double:                                                                   # the action itself: see test_knob_actions
+        a, b = ([e for e in events(i) if len(e) == 2] for i in (ORIGINAL_IMAGE, image))
+        check('a double press still switches the profile, a single one does not', a == b and len(a) == 3, b)
+    elif own and not (mute and mute[0] != mute[-1]): pass                                 # an action without reports
+    elif double:
         a, b = events(ORIGINAL_IMAGE), events(image)
         check('press and double press work as in the original', a == b and len(a) > 3, f'{len(a)} events')
     else:
@@ -323,7 +341,7 @@ def test_knob_press(name, image, cfg):
             k.reports.clear(); k.press_knob(True); k.run(40); early = len(k.reports); k.press_knob(False); ms = 0
             while not k.reports and ms < 1000: k.run(1); ms += 1
             k.run(40); delays.append(ms if k.reports == mute and not early else None)
-        check('every press mutes at once, also two quick ones', None not in delays and max(delays) <= 20, f'after {delays} ms')
+        check('every press acts at once, also two quick ones', None not in delays and max(delays) <= 20, f'after {delays} ms')
         check('a double press does not switch the profile any more', before == (k.r8(PROFILE), k.erased, k.written) and k.r8(0x2000009D) == 0 == k.r8(0x2000009F))
     k = Keyboard(image, knob=True).boot(); k.press_knob(True); k.run(50); k.press_knob(False); k.run(900); ms = k.hold_knob(want + 500)
     check('hold after a short press' + ('' if exact else ' (original: shorter)'), ms and (abs(ms - want) <= 20) == exact, f'after {ms} ms')
@@ -357,18 +375,25 @@ def expected_reports(action):
 
 def check_action(k, key, action):
     """Presses Fn + key. Returns an error text or None. Brightness keys react only after about 0.1 s, in the original too."""
+    kind = action.partition(':')[0]
+    press = (lambda down: (k.press_knob(down), k.run(700))) if key == 'Knob' else (lambda down: k.press_key(NUMBER[key], down, 130 if down and kind == 'keyboard' else 20))
+    def trigger():
+        k.press_key(NUMBER['Fn'], True); k.reports.clear()
+        if key == 'Knob': k.press_knob(True); k.run(30); press(False)
+        else: press(True); press(False)
+        reports = k.reports[:]; k.press_key(NUMBER['Fn'], False); k.run(60); return reports
+    return check_effect(k, f'Fn + {key}', action, trigger)
+
+def check_effect(k, title, action, trigger):
+    """Does the trigger cause exactly this action, and nothing else?"""
     kind, _, name = action.partition(':')
     if name in ('EffectFaster', 'EffectSlower'): k.w8(SPEED, 10)
     watch = dict(bright=BRIGHT, effect=EFFECT, speed=SPEED, profile=PROFILE, layer=LAYER, light=LIGHT, lock=WIN_LOCK, zones=ZONES)
     colour = lambda: bytes(k.uc.mem_read(0x20001015, 0x143)) + bytes(k.uc.mem_read(0x200018D0, 0x20))
     before, colours = {n: k.r8(a) for n, a in watch.items()}, colour()
-    k.press_key(NUMBER['Fn'], True); k.reports.clear()
-    press = (lambda down: (k.press_knob(down), k.run(700))) if key == 'Knob' else (lambda down: k.press_key(NUMBER[key], down, 130 if down and kind == 'keyboard' else 20))
-    if key == 'Knob': k.press_knob(True); k.run(30); press(False); pressed, released = k.reports[:1], k.reports[1:]
-    else: press(True); pressed = k.reports[:]; k.reports.clear(); press(False); released = k.reports[:]
-    k.press_key(NUMBER['Fn'], False); k.run(60)
+    reports = trigger()
     after = {n: k.r8(a) for n, a in watch.items()}; changed = {n: (before[n], after[n]) for n in watch if before[n] != after[n]}
-    if (pressed, released) != expected_reports(action): return f'{key} {action}: reports {pressed} {released}'
+    if reports != sum(expected_reports(action), []): return f'{title} {action}: reports {reports}'
     want = {}
     if kind == 'keyboard':
         step = lambda n, d, low, high: {n: (before[n], low + (before[n] - low + d) % (high - low + 1))}
@@ -378,12 +403,12 @@ def check_action(k, key, action):
                 'EffectNext': {'effect': (before['effect'], before['effect'] + 1)}, 'EffectPrevious': {'effect': (before['effect'], before['effect'] - 1)},
                 'ProfileNext': step('profile', 1, 1, 3), 'ProfilePrevious': step('profile', -1, 1, 3), 'LayerNext': step('layer', 1, 1, 3),
                 'LayerPrevious': step('layer', -1, 1, 3), 'ZonesNext': step('zones', 1, 0, 6), 'ColorNext': {}}[name]
-    if name == 'ColorNext' and colour() == colours: return f'{key} {action}: colour unchanged'
+    if name == 'ColorNext' and colour() == colours: return f'{title} {action}: colour unchanged'
     if 'speed' in want and 'speed' in changed: changed['speed'] = 'less' if changed['speed'][1] < 10 else 'more'      # repeats while held
     if name in ('EffectNext', 'EffectPrevious'): changed.pop('speed', None)                             # every effect has its own speed
     if name.startswith(('Profile', 'Layer')):                                                         # and every profile its own settings
         for n in ('zones', 'speed', 'effect', 'bright', 'lock'): changed.pop(n, None)
-    return None if changed == want else f'{key} {action}: changed {changed}, expected {want}'
+    return None if changed == want else f'{title} {action}: changed {changed}, expected {want}'
 
 MOVING = 2          # an effect that has a speed
 
@@ -416,10 +441,157 @@ def test_actions(part, parts=2):
         if error: wrong.append(error)
     check('list of the original Fn combinations is correct', not wrong, wrong[:4] or f'{len(actions["defaults"])} combinations')
 
+def macro_reports(macro):
+    """Keyboard, media and mouse reports that the PC must see, with the shortest time since the report before. Not derived from build_firmware.py."""
+    usage, modifiers, keys, out, wait = B.fn_actions()['key'], 0, [0] * 6, [], 0
+    def change(key, down):
+        nonlocal modifiers, wait
+        u = usage[key]
+        if u >= 0xE0: modifiers = modifiers | 1 << u - 0xE0 if down else modifiers & ~(1 << u - 0xE0)
+        elif down: keys[keys.index(0)] = u
+        else: keys[keys.index(u)] = 0
+        out.append((bytes([modifiers, 0, *keys]).hex(), wait)); wait = 0
+    held = []
+    for step in macro:
+        kind, _, name = step.partition(':')
+        if kind == 'wait': wait += int(name)
+        elif kind == 'down': change(name, True); held.append(name)
+        elif kind == 'up': change(name, False); held.remove(name)
+        elif kind == 'key':
+            parts = [{'Ctrl': 'ControlLeft', 'Shift': 'ShiftLeft', 'Alt': 'AltLeft', 'Win': 'MetaLeft'}[m] for m in name.split('+')[:-1]] + name.split('+')[-1:]
+            for p in parts: change(p, True)
+            wait += 20
+            for p in reversed(parts): change(p, False)
+        else:
+            down, up = expected_reports(step); out.append((down[0], wait)); out.append((up[0], 20)); wait = 0
+    for name in reversed(held): change(name, False)
+    return out
+
+def check_macro(k, macro, trigger):
+    k.reports.clear(); k.report_times.clear(); trigger()
+    want = macro_reports(macro); limit = k.now + sum(w for _, w in want) + 60 + len(want) * (k.fetch_every + 4)
+    while len(k.reports) < len(want) and k.now < limit: k.run(1)
+    k.run(40)
+    if k.reports != [r for r, _ in want]: return f'reports {k.reports[:12]}, expected {[r for r, _ in want][:12]}'
+    gaps = [b - a for a, b in zip(k.report_times, k.report_times[1:])]; slack = 4 + 2 * k.fetch_every
+    wrong = [(i, g, w) for i, (g, (_, w)) in enumerate(zip(gaps, want[1:])) if not w <= g <= w + slack]
+    return f'times (report, ms, expected) {wrong[:5]}' if wrong else None
+
+def test_knob_actions(name, image, cfg):
+    """Turning and pressing the knob, and macros."""
+    print(f'\n== {name}: functions of the knob and macros')
+    boot = lambda **more: Keyboard(image, MOVING, knob=True, real_time=True, **more).boot()
+    def ready(**more): k = boot(**more); k.w32(0x40000010, 3 << 8); k.run(10); k.reports.clear(); return k
+    original = dict(knobLeft='media:VolumeDown', knobRight='media:VolumeUp', knobFnLeft='media:VolumeDown', knobFnRight='media:VolumeUp')
+    wrong, foreign = [], []
+    def turner(k, setting):
+        def trigger():
+            fn = 'Fn' in setting
+            if fn: k.press_key(NUMBER['Fn'], True)
+            k.reports.clear(); k.turn_knob('Right' in setting, 6); k.run(60); reports = k.reports[:]
+            if fn: k.press_key(NUMBER['Fn'], False)
+            k.run(1100); return reports
+        return trigger
+    for setting, standard in original.items():
+        action = cfg[setting] or standard; k = ready()
+        if action.startswith('macro:'): error = check_macro(k, cfg['macros'][action[6:]], lambda: k.turn_knob('Right' in setting, 6)) if 'Fn' not in setting else None
+        else: error = check_effect(k, setting, action, turner(k, setting)) or check_effect(k, setting, action, turner(k, setting))
+        if error: wrong.append(error)
+        foreign += k.foreign + k.chip_flash_access
+    check('turning left and right, with and without Fn', not wrong, wrong[:3] or ', '.join(cfg[s] or 'original' for s in original))
+    wrong = []
+    for setting in original:
+        action = cfg[setting] or original[setting]; down, up = expected_reports(action)
+        if not down: continue
+        k = ready(); k.fetch_every = 3
+        if 'Fn' in setting: k.press_key(NUMBER['Fn'], True)
+        k.reports.clear()
+        for _ in range(20): k.turn_knob('Right' in setting, 12)
+        k.run(30)
+        if k.reports != (down + up) * 20: wrong.append((setting, len(k.reports)))
+    check('20 quick notches are 20 actions, none is lost', not wrong, wrong[:3] or '')
+    if any(cfg[s] in ('keyboard:BrightnessUp', 'keyboard:BrightnessDown') for s in original):
+        setting = next(s for s in original if cfg[s] in ('keyboard:BrightnessUp', 'keyboard:BrightnessDown')); step = 1 if cfg[setting].endswith('Up') else -1
+        k = ready(brightness=10); k.erased.clear()
+        if 'Fn' in setting: k.press_key(NUMBER['Fn'], True)
+        seen = []
+        for _ in range(5): k.turn_knob('Right' in setting, 6); k.run(20); seen.append(k.brightness())
+        check('every notch changes the brightness at once', seen == [[level(10 + step * (i + 1))] for i in range(5)], seen)
+        early = k.erased[:]; k.run(1200)
+        check('the level is stored only once, a second after the last notch', not early and len(k.erased) == 2 and k.flash[0x5000 + 7] == 10 + 5 * step, (early, k.erased, k.flash[0x5007]))
+        for _ in range(25): k.turn_knob('Right' in setting, 6)
+        check('ends at the last level', k.r8(BRIGHT) == (20 if step > 0 else 0) and k.brightness() == [level(20 if step > 0 else 0)], k.r8(BRIGHT))
+        k.w8(LIGHT_REQUEST, 1); k.run(5); k.turn_knob('Right' in setting); k.run(1200); check('light that is switched off stays off', k.brightness() == [0]); foreign += k.foreign
+    k = ready(); k.suspend(); k.erased.clear(); k.turn_knob(True); k.turn_knob(False); k.run(1300); quiet = not k.sleep_access and not k.erased; k.resume(); k.run(30)
+    check('turning while the PC sleeps: no access to LED drivers and flash', quiet, k.sleep_access[:2] or ''); foreign += k.foreign
+    if cfg['knobPress']:
+        k = ready(); action = cfg['knobPress']
+        def press(): k.press_knob(True); k.run(40); k.press_knob(False)
+        def pressed(): k.reports.clear(); press(); k.run(700); reports = k.reports[:]; k.run(1100); return reports
+        if action.startswith('macro:'): error = check_macro(k, cfg['macros'][action[6:]], lambda: (press(), None if not cfg['knobDoublePress'] else k.run(480)))
+        else: error = check_effect(k, 'knobPress', action, pressed)
+        check('short press of the knob', not error, error or action)
+        ms = k.hold_knob(cfg['knobHoldMs'] + 500); check('holding it still switches the light off', ms and abs(ms - cfg['knobHoldMs']) <= 20 and k.r8(LIGHT) == 0, f'after {ms} ms'); foreign += k.foreign
+    test_macros(image, cfg, ready, foreign)
+    check('new code writes only to allowed RAM, never to the chip flash', not foreign, foreign[:3] or '')
+
+def test_macros(image, cfg, ready, foreign):
+    keys = {a[6:]: key for key, a in cfg['fnKeys'].items() if a.startswith('macro:') and key != 'Knob'}
+    if not keys: return
+    wrong, count = [], 0
+    def start(k, key): k.press_key(NUMBER['Fn'], True); k.press_key(NUMBER[key], True); k.press_key(NUMBER[key], False); k.press_key(NUMBER['Fn'], False)
+    for name, key in keys.items():
+        for fetch in (1, 8):                                                     # a PC that fetches the reports at once, and a slow one
+            k = ready(); k.fetch_every = fetch; error = check_macro(k, cfg['macros'][name], lambda: start(k, key)); count += 1
+            if error: wrong.append((name, fetch, error))
+            foreign += k.foreign + k.chip_flash_access
+    check('macros: right keys, right order, right times, also with a slow PC', not wrong, wrong[:2] or f'{count} runs')
+    name = max(keys, key=lambda n: len(macro_reports(cfg['macros'][n]))); key, want = keys[name], macro_reports(cfg['macros'][name]); wrong = []
+    for way in ('the same key again', 'USB sleep'):
+        for n in range(1, min(len(want), 12)):
+            k = ready(); start(k, key); limit = k.now + 20000
+            while len(k.reports) < n and k.now < limit: k.run(1)
+            if way == 'USB sleep': k.suspend(); k.run(50); k.resume(); k.run(50)
+            else: start(k, key)
+            k.run(60); idle = all(not any(k.uc.mem_read(a, size)) for a, size in ((0x2000021C, 8), (0x20000015, 7), (0x20000020, 7))); last = len(k.reports); k.run(300)
+            if not idle or len(k.reports) != last: wrong.append((way, n, k.reports[-3:]))
+    if len(want) > 4 and sum(w for _, w in want) > 200: check('macro stopped halfway (same key again, USB sleep): no key stays pressed', not wrong, wrong[:3] or '')
+
+KNOB_TEST_MACROS = {
+    'text': ['key:Shift+KeyH', 'key:KeyA', 'wait:100', 'key:KeyA', 'key:KeyL', 'key:KeyL', 'key:KeyO', 'wait:300', 'key:Enter'],
+    'held keys': ['down:ControlLeft', 'down:AltLeft', 'wait:30', 'key:Delete', 'wait:70', 'key:F24', 'wait:1', 'up:AltLeft', 'media:Mute', 'mouse:Left', 'mouse:WheelUp'],   # Ctrl is released at the end
+    'six keys': [f'down:Key{c}' for c in 'ASDFGH'] + ['wait:250'] + [f'up:Key{c}' for c in 'DFASHG'],
+    'long wait': ['key:Ctrl+Shift+Alt+Win+F13', 'wait:2000', 'key:KeyB'],
+}
+def knob_selection(number):
+    """Firmware builds that together put every action on the knob."""
+    actions = B.fn_actions()
+    names = ['none'] + [f'{kind}:{n}' for kind in ('keyboard', 'media', 'mouse') for n in actions[kind]] + ['key:F13', 'key:Ctrl+KeyZ', 'key:Ctrl+Shift+Tab', 'key:KeyA', 'key:MetaLeft', 'key:Alt+F4', 'macro:text', 'macro:six keys']
+    five = (names[number * 5:] + [None] * 5)[:5]
+    if not any(five): return None
+    settings = dict(zip(('knobLeft', 'knobRight', 'knobFnLeft', 'knobFnRight', 'knobPress'), five))
+    return B.check_config({**B.VARIANTS['lamparray' if number % 2 else 'bugfix'], **settings, 'version': '0A00', 'knobDoublePress': number % 3 == 0, 'macros': KNOB_TEST_MACROS,
+                           'fnKeys': dict(zip(('KeyB', 'KeyN', 'KeyM', 'Space'), (f'macro:{m}' for m in KNOB_TEST_MACROS))) if number == 0 else {}})
+
+def test_knob_selection(number):
+    cfg = knob_selection(number)
+    with tempfile.TemporaryDirectory() as folder:
+        B.OUT, B.WORK = Path(folder) / 'out', Path(folder) / 'work'
+        with contextlib.redirect_stdout(io.StringIO()): built = B.build_variant('knob', cfg, ORIGINAL_IMAGE)
+        image = (B.OUT / 'knob/USB' / built['file']).read_bytes()
+    test_knob_actions(f'knob test {number + 1}', image, cfg)
+
+def run_parallel(tests):
+    workers = max(1, min(len(tests), (os.cpu_count() or 2) // 2))
+    with concurrent.futures.ProcessPoolExecutor(workers, multiprocessing.get_context('fork')) as pool:
+        for job in [pool.submit(captured, *t) for t in tests]:
+            text, part = job.result(); print(text, end='', flush=True); results.extend(part)
+
 def test_fn_keys(name, image, cfg):
     print(f'\n== {name}: Fn keys')
     wrong, foreign, k = [], [], Keyboard(image, MOVING, knob=True).boot()
     for key, action in cfg['fnKeys'].items():
+        if action.startswith('macro:'): continue                                 # see test_macros
         error = check_action(k, key, action) or (check_action(k, key, action) if action == 'keyboard:LightOnOff' else None)     # off and on again
         if error: wrong.append(error)
     if cfg['fnKeys']: check('own Fn combinations', not wrong, wrong[:4] or len(cfg['fnKeys']))
@@ -758,10 +930,8 @@ def test_variant(name, image, cfg, changes):
     tests += [(test_other_keys, (name, image, cfg, part, 6)) for part in range(6)]
     if cfg['dynamicLighting']: tests.append((test_lamparray, (name, image, cfg)))
     if cfg['fullBrightnessForWindows']: tests.append((test_full_power, (name, image)))
-    workers = max(1, min(len(tests), (os.cpu_count() or 2) // 2))
-    with concurrent.futures.ProcessPoolExecutor(workers, multiprocessing.get_context('fork')) as pool:
-        for job in [pool.submit(captured, *t) for t in tests]:
-            text, part = job.result(); print(text, end='', flush=True); results.extend(part)
+    if B.own_actions(cfg): tests.append((test_knob_actions, (name, image, cfg)))
+    run_parallel(tests)
 
 def main():
     manifest = json.loads((B.OUT / 'manifest.json').read_text())
@@ -774,6 +944,7 @@ def main():
     if only in (None, 'original'): test_brightness('Original 0002', ORIGINAL_IMAGE, B.DEFAULTS); test_knob('Original 0002', ORIGINAL_IMAGE, B.DEFAULTS); test_knob_press('Original 0002', ORIGINAL_IMAGE, B.DEFAULTS)
     for part in range(2):
         if only in (None, f'actions{part}'): test_actions(part)
+    if only in (None, 'knob'): run_parallel([(test_knob_selection, (n,)) for n in range(20) if knob_selection(n)])
     for n, image in images.items():
         if only in (None, n): test_variant(n, image, config[n], manifest[n]['changes'])
     if only is None: test_effects(images['lamparray'], ORIGINAL_IMAGE)
