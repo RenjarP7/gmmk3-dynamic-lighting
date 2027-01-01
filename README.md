@@ -26,7 +26,8 @@ the result, because most of it belongs to Glorious.
 | Dynamic Lighting driver | works on the keyboard, keys, logo and side lights |
 | Firmware 0003: fixes for brightness and light switch | tested on the keyboard: the brightness survives a USB restart |
 | Firmware 0004: the same fixes + Dynamic Lighting | tested on the keyboard: Windows finds it without a driver and can use the full brightness |
-| Your own selection of patches, Fn combinations, knob functions and macros | tested in the emulator only |
+| Your own selection of patches, hold time of the knob and Fn combinations | tested on the keyboard with one selection |
+| Your own functions for turning and pressing the knob, and macros | tested in the emulator only |
 | Way back to the original 0002 with the update script | tested on the keyboard |
 | Emergency recovery with `dfu-write`, only if the keyboard does not respond any more | reading (`dfu-read`) works on the keyboard, writing is only tested against a simulated chip |
 

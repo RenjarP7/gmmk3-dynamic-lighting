@@ -133,7 +133,8 @@ Es kennt diese drei Versionen und vergleicht jede Datei mit einer festen Prüfsu
 | `lamparray` | 0004 | dieselben Korrekturen + Dynamic Lighting ohne Treiber | `build\firmware\lamparray\USB\` | `F42FBD3B6CD38ABE...` |
 | `custom` | deine | [deine eigene Auswahl](../docs/custom-firmware_de.md#deine-eigene-auswahl) | `build\firmware\custom\USB\` | die, die dein letzter Build in `manifest.json` eingetragen hat |
 
-Die ersten drei sind mit diesem Skript an der Tastatur getestet, `original` auch als Rückweg.
+Die ersten drei sind mit diesem Skript an der Tastatur getestet, `original` auch als Rückweg. `custom` ist
+[mit einer Auswahl](../docs/custom-firmware_de.md#was-an-der-tastatur-getestet-ist) getestet.
 
 Die vollständigen Prüfsummen stehen oben im Skript. `FWUpdate.exe` und `info.ini` werden genauso geprüft.
 

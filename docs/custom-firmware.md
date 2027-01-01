@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `bugfix` | 0003 | original 0002 + fixes for brightness and light switch | yes, in the emulator and on the keyboard |
 | `lamparray` | 0004 | 0003 + Windows Dynamic Lighting without a driver | yes, in the emulator and on the keyboard |
-| `custom` | you choose | [your own selection](#your-own-selection) of patches, knob functions, Fn combinations and macros | in the emulator, when you build it. Not on a keyboard. |
+| `custom` | you choose | [your own selection](#your-own-selection) of patches, knob functions, Fn combinations and macros | every build in the emulator, [partly on the keyboard](#what-is-tested-on-the-keyboard) |
 
 The way back to the original 0002 with the update script is tested on the keyboard too.
 
@@ -126,6 +126,19 @@ If you leave something out, the keyboard behaves there like the original 0002. A
 
 To be able to do only "mute" and "light on / off" with the knob, set `knobDoublePress` to `false`. To rule out an accidental profile
 change completely, also set `profileKeys` to `false`.
+
+### What is tested on the keyboard
+
+One selection was flashed and works. Everything else has only been tested in the emulator.
+
+| Setting | On the keyboard |
+|---|---|
+| all four patches together | yes |
+| `knobHoldMs` | yes, with 700 |
+| `knobDoublePress` and `profileKeys` set to `false` | yes |
+| `fnKeys` | yes, with `keyboard:LightOnOff` and the shortcut `key:Win+KeyL` |
+| `knobLeft`, `knobRight`, `knobFnLeft`, `knobFnRight`, `knobPress` | not yet |
+| `macros` | not yet |
 
 ### Actions
 

@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `bugfix` | 0003 | Original 0002 + Helligkeit und Lichtschalter behoben | ja, im Emulator und an der Tastatur |
 | `lamparray` | 0004 | 0003 + Windows Dynamic Lighting ohne Treiber | ja, im Emulator und an der Tastatur |
-| `custom` | wählst du | [deine eigene Auswahl](#deine-eigene-auswahl) an Patches, Drehregler-Funktionen, Fn-Kombinationen und Makros | im Emulator, wenn du sie baust. Nicht an einer Tastatur. |
+| `custom` | wählst du | [deine eigene Auswahl](#deine-eigene-auswahl) an Patches, Drehregler-Funktionen, Fn-Kombinationen und Makros | jeder Build im Emulator, [teilweise an der Tastatur](#was-an-der-tastatur-getestet-ist) |
 
 Auch der Rückweg zum Original 0002 mit dem Update-Skript ist an der Tastatur getestet.
 
@@ -131,6 +131,19 @@ Was du weglässt, verhält sich wie im Original 0002. Bei einem Tippfehler brich
 
 Soll der Drehregler nur „Ton aus“ und „Licht an / aus“ können, setze `knobDoublePress` auf `false`. Um einen versehentlichen
 Profilwechsel ganz auszuschließen, setze auch `profileKeys` auf `false`.
+
+### Was an der Tastatur getestet ist
+
+Eine Auswahl wurde geflasht und funktioniert. Alles andere ist bisher nur im Emulator getestet.
+
+| Einstellung | An der Tastatur |
+|---|---|
+| alle vier Patches zusammen | ja |
+| `knobHoldMs` | ja, mit 700 |
+| `knobDoublePress` und `profileKeys` auf `false` | ja |
+| `fnKeys` | ja, mit `keyboard:LightOnOff` und der Tastenkombination `key:Win+KeyL` |
+| `knobLeft`, `knobRight`, `knobFnLeft`, `knobFnRight`, `knobPress` | noch nicht |
+| `macros` | noch nicht |
 
 ### Aktionen
 

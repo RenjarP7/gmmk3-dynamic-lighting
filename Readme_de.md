@@ -26,7 +26,8 @@ nicht weiter, denn der größte Teil davon gehört Glorious.
 | Treiber für Dynamic Lighting | funktioniert an der Tastatur, mit Tasten, Logo und Seitenlichtern |
 | Firmware 0003: Helligkeit und Lichtschalter behoben | an der Tastatur getestet: Die Helligkeit bleibt nach einem USB-Neustart erhalten |
 | Firmware 0004: dieselben Korrekturen + Dynamic Lighting | an der Tastatur getestet: Windows erkennt sie ohne Treiber und kann die volle Helligkeit nutzen |
-| Eigene Auswahl an Patches, Fn-Kombinationen, Drehregler-Funktionen und Makros | nur im Emulator getestet |
+| Eigene Auswahl an Patches, Haltezeit des Drehreglers und Fn-Kombinationen | mit einer Auswahl an der Tastatur getestet |
+| Eigene Funktionen für Drehen und Drücken des Reglers und Makros | nur im Emulator getestet |
 | Rückweg zum Original 0002 mit dem Update-Skript | an der Tastatur getestet |
 | Notfall-Wiederherstellung mit `dfu-write`, nur falls die Tastatur nicht mehr reagiert | Auslesen (`dfu-read`) funktioniert an der Tastatur, das Schreiben ist nur an einem simulierten Chip getestet |
 

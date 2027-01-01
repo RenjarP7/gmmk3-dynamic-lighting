@@ -132,7 +132,8 @@ It knows these three versions and compares every file with a fixed checksum. In 
 | `lamparray` | 0004 | the same fixes + Dynamic Lighting without a driver | `build\firmware\lamparray\USB\` | `F42FBD3B6CD38ABE...` |
 | `custom` | yours | [your own selection](../docs/custom-firmware.md#your-own-selection) | `build\firmware\custom\USB\` | the one your last build wrote to `manifest.json` |
 
-The first three are tested on the keyboard with this script, `original` also as the way back.
+The first three are tested on the keyboard with this script, `original` also as the way back. `custom` is tested
+[with one selection](../docs/custom-firmware.md#what-is-tested-on-the-keyboard).
 
 The full checksums are at the top of the script. `FWUpdate.exe` and `info.ini` are checked in the same way.
 
